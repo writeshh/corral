@@ -25,6 +25,9 @@ enum CLI {
                                    for example corral run npm run dev. Corral picks a free port and sets PORT.
                                    Use --port for servers that ignore PORT, such as Vite.
       sites                        list sites
+      parked | links | proxies     list the parked folders, the linked folders, or the proxy sites
+      which [folder]               the site that serves a folder (the current folder by default), with its document root
+      which-php [site]             the php binary of a site
       site:env [list] | site:env get <KEY> | site:env set <KEY> <value> | site:env unset <KEY>
                                    read or change the .env file of the site in the current folder
       check                        request every PHP site and name the cause of each error (database, composer, …)
@@ -279,6 +282,19 @@ enum CLI {
                     print("\(corral.url(s).absoluteString)\t\(detail)")
                 }
                 for app in Corral.portlessApps() { print("\(app.url.absoluteString)\tportless\tlocalhost:\(app.port)") }
+            case "parked":
+                corral.config.parked.forEach { print($0) }
+            case "links":
+                for (name, path) in corral.config.links.sorted(by: { $0.key < $1.key }) { print("\(name).\(corral.config.tld)\t\(path)") }
+            case "proxies":
+                for (name, url) in corral.config.proxies.sorted(by: { $0.key < $1.key }) { print("\(name).\(corral.config.tld)\t\(url)") }
+            case "which":
+                let dir = absolute(arg1 ?? cwd, cwd)
+                guard let site = corral.site(containing: dir) else { throw CorralError("No site serves \(dir).") }
+                print("\(corral.url(site).absoluteString)\t\(site.docroot)")
+            case "which-php":
+                let site = try arg1.map { try corral.site(named: $0) } ?? corral.site(containing: cwd)
+                print(try corral.phpCommand(for: site)[0])
             case "site:env":
                 guard let site = corral.site(containing: cwd) else { throw CorralError("No site for \(cwd). Run the command in a site folder.") }
                 let file = site.path + "/.env"
