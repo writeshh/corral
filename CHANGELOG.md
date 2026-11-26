@@ -8,6 +8,8 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `corral php:update [version|all]` installs the newest build of each installed PHP version. It keeps `php.ini`.
+- `corral ini [version]` opens `php.ini` in the editor of `$VISUAL` or `$EDITOR`, or in the default app.
 - `corral parked`, `links`, and `proxies` list one kind of site setting. `corral which` shows the site that serves a folder, also from a subfolder. `corral which-php` shows the `php` binary of a site.
 - `corral site:env` lists the `.env` values of the site in the current folder. `get`, `set`, and `unset` read or change one value. `set` quotes a value with spaces, `#`, or quotes.
 - `--json` for `status`, `sites`, `secured`, and `php:list`. Scripts and coding agents can read the output without parsing tabs. Other commands reject the option.

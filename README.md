@@ -94,6 +94,8 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral unisolate [site]` | Use the global PHP version for a site again. |
 | `corral php:list` | List the installed PHP versions. |
 | `corral php:install <version>` | Download and install a PHP version, for example `8.4`. |
+| `corral php:update [version\|all]` | Install the newest build of a PHP version, or of every installed version. |
+| `corral ini [version]` | Open `php.ini` of a version in the editor of `$VISUAL` or `$EDITOR`, or in the default app. Without a version, Corral uses the PHP of the site in the current folder. |
 | `corral php:uninstall <version>` | Remove a PHP version that Corral installed. |
 | `corral xdebug [on\|off]` | Turn the Xdebug debug pool on or off. See [Xdebug](#xdebug). |
 | `corral wp:setup [name]` | Set up WordPress in the current folder. See [WordPress setup](#wordpress-setup). |

@@ -38,6 +38,9 @@ enum CLI {
       php:list                     installed PHP versions (Corral builds only)
       php:install <ver>            download a static PHP build, for example 8.4
       php:uninstall <ver>          remove a PHP version that Corral installed
+      php:update [ver|all]         install the newest build of a PHP version (all by default)
+      ini [ver]                    open php.ini of a version (the PHP of the site in the current folder by default)
+                                   in $VISUAL or $EDITOR, else in the default app
       xdebug [on|off] [--mode m] [--host h] [--port n] [--start yes|trigger] [--profile on|off] [--detect on|off]
                                    debug pool: a second php-fpm with Xdebug. A request goes to it only
                                    with an XDEBUG_SESSION or XDEBUG_TRIGGER cookie or query argument.
@@ -311,6 +314,30 @@ enum CLI {
                     try Corral.unsetEnv(env, key).write(toFile: file, atomically: true, encoding: .utf8)
                 default:
                     throw CorralError("Usage: corral site:env [list] | get <KEY> | set <KEY> <value> | unset <KEY>")
+                }
+            case "ini":
+                let installed = corral.phpVersions()
+                let v = arg1 ?? corral.site(containing: cwd).flatMap { corral.php(for: $0, installed) } ?? corral.globalPHP(installed)
+                guard let v, let fpm = installed[v] else { throw CorralError("PHP \(arg1 ?? "") is not installed. Run corral php:list.") }
+                let ini = corral.iniPath(v, fpm)
+                print(ini)
+                let env = ProcessInfo.processInfo.environment
+                if [env["VISUAL"], env["EDITOR"]].contains(where: { $0?.isEmpty == false }) {
+                    return try exec(["/bin/sh", "-c", "exec ${VISUAL:-$EDITOR} \"$1\"", "sh", ini])
+                }
+                NSWorkspace.shared.open(URL(fileURLWithPath: ini))
+            case "php:update":
+                let installed = corral.phpVersions(), manifest = try corral.phpManifest()
+                let wanted = arg1 == nil || arg1 == "all" ? Corral.sortVersions(installed.keys) : [arg1!]
+                for v in wanted {
+                    guard installed[v] != nil else { throw CorralError("PHP \(v) is not installed. Run corral php:list.") }
+                    let have = corral.phpFullVersion(v) ?? v
+                    guard let latest = manifest[v]?["version"], latest.compare(have, options: .numeric) == .orderedDescending else {
+                        print("PHP \(have) is up to date.")
+                        continue
+                    }
+                    try corral.installPHP(v)
+                    print("Updated PHP \(have) to \(latest).")
                 }
             case "secured":
                 let renewed = try corral.renewCertificates()
