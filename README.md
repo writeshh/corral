@@ -81,6 +81,7 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral unproxy <name>` | Remove a proxy site. |
 | `corral run [--name n] [--port p] <command>` | Run a development server and serve it at `https://<folder>.test` while it runs. |
 | `corral sites` | List all sites with their URL, PHP version, and document root. Also lists portless apps. |
+| `corral site:env [list]` | List the values in the `.env` file of the site in the current folder. `site:env get <KEY>`, `site:env set <KEY> <value>`, and `site:env unset <KEY>` read or change one value. |
 | `corral check` | Request every PHP site and show each site that does not work, with the likely cause, for example a missing database. |
 | `corral secure [site]` | Serve a site over HTTPS. |
 | `corral unsecure [site]` | Serve a site over HTTP. |

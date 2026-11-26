@@ -1253,3 +1253,21 @@ import Testing
     #expect(reply(["id": 9, "method": "tools/call", "params": ["name": "uninstall"]])?["error"] != nil)
     #expect(reply(["id": 10, "method": "resources/list"])?["error"] != nil)
 }
+
+@Test func envFileHelpers() {
+    let env = "APP_NAME=\"My Shop\"\n# DB_HOST=old\nDB_HOST=127.0.0.1 # local\nAPP_KEY='base64:abc=='\nAPP_NAME=Later\n\nEMPTY=\n"
+    let values = Corral.envValues(env)
+    #expect(values.map(\.key) == ["APP_NAME", "DB_HOST", "APP_KEY", "APP_NAME", "EMPTY"]) // comments skipped
+    #expect(values.first { $0.key == "DB_HOST" }?.value == "127.0.0.1") // comment after the value goes
+    #expect(values.first { $0.key == "APP_KEY" }?.value == "base64:abc==") // = inside a value stays
+    #expect(values.last { $0.key == "APP_NAME" }?.value == "Later") // the later line wins
+    #expect(Corral.unsetEnv(env, "APP_NAME") == "# DB_HOST=old\nDB_HOST=127.0.0.1 # local\nAPP_KEY='base64:abc=='\n\nEMPTY=\n")
+    #expect(Corral.unsetEnv(env, "DB") == env) // only the whole key
+    #expect(Corral.envQuote("simple") == "simple")
+    #expect(Corral.envQuote("two words") == "\"two words\"")
+    #expect(Corral.envQuote(#"say "hi" \ #1"#) == #""say \"hi\" \\ #1""#)
+    let set = Corral.setEnv(env, "NEW_KEY", Corral.envQuote("a b"))
+    #expect(Corral.envValues(set).last { $0.key == "NEW_KEY" }?.value == "a b") // round trip
+    let tricky = #"say "hi" \ #1"#
+    #expect(Corral.envValues("K=" + Corral.envQuote(tricky)).first?.value == tricky) // escapes round trip
+}

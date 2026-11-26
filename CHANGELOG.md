@@ -8,6 +8,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `corral site:env` lists the `.env` values of the site in the current folder. `get`, `set`, and `unset` read or change one value. `set` quotes a value with spaces, `#`, or quotes.
 - `--json` for `status`, `sites`, `secured`, and `php:list`. Scripts and coding agents can read the output without parsing tabs. Other commands reject the option.
 - `corral tinker` runs `php artisan tinker` with the PHP version of the site.
 - `corral edit` opens a site folder in the editor of `$VISUAL` or `$EDITOR`.

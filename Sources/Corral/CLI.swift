@@ -25,6 +25,8 @@ enum CLI {
                                    for example corral run npm run dev. Corral picks a free port and sets PORT.
                                    Use --port for servers that ignore PORT, such as Vite.
       sites                        list sites
+      site:env [list] | site:env get <KEY> | site:env set <KEY> <value> | site:env unset <KEY>
+                                   read or change the .env file of the site in the current folder
       check                        request every PHP site and name the cause of each error (database, composer, …)
       secure [site] | unsecure [site]
       secured                      list secured sites with the expiry date of each certificate
@@ -277,6 +279,23 @@ enum CLI {
                     print("\(corral.url(s).absoluteString)\t\(detail)")
                 }
                 for app in Corral.portlessApps() { print("\(app.url.absoluteString)\tportless\tlocalhost:\(app.port)") }
+            case "site:env":
+                guard let site = corral.site(containing: cwd) else { throw CorralError("No site for \(cwd). Run the command in a site folder.") }
+                let file = site.path + "/.env"
+                let env = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+                switch (arg1 ?? "list", arg2, args.count > 3 ? args[3] : nil) {
+                case ("list", _, _):
+                    Corral.envValues(env).forEach { print("\($0.key)=\($0.value)") }
+                case ("get", let key?, _):
+                    guard let value = Corral.envValues(env).last(where: { $0.key == key })?.value else { throw CorralError("No \(key) in \(file).") }
+                    print(value)
+                case ("set", let key?, let value?):
+                    try Corral.setEnv(env, key, Corral.envQuote(value)).write(toFile: file, atomically: true, encoding: .utf8)
+                case ("unset", let key?, _):
+                    try Corral.unsetEnv(env, key).write(toFile: file, atomically: true, encoding: .utf8)
+                default:
+                    throw CorralError("Usage: corral site:env [list] | get <KEY> | set <KEY> <value> | unset <KEY>")
+                }
             case "secured":
                 let renewed = try corral.renewCertificates()
                 if json { printJSON(securedRecords(corral, renewed: renewed)); break }

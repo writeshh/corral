@@ -1801,6 +1801,38 @@ final class Corral: @unchecked Sendable {
         return lines.joined(separator: "\n")
     }
 
+    /// The KEY=value lines of a .env file, in order. Quotes around a value go. A later line wins, like in phpdotenv.
+    static func envValues(_ env: String) -> [(key: String, value: String)] {
+        env.components(separatedBy: "\n").compactMap { line in
+            guard let eq = line.firstIndex(of: "=") else { return nil }
+            let key = String(line[..<eq])
+            guard key.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil else { return nil }
+            var value = String(line[line.index(after: eq)...])
+            if value.first == "\"" { // double quotes: \" and \\ are escapes
+                var out = "", escaped = false
+                for c in value.dropFirst() {
+                    if escaped { out.append(c); escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { break } else { out.append(c) }
+                }
+                return (key, out)
+            } else if value.first == "'", let end = value.dropFirst().firstIndex(of: "'") {
+                value = String(value[value.index(after: value.startIndex)..<end])
+            } else if let hash = value.range(of: " #") {
+                value = String(value[..<hash.lowerBound]) // a comment after an unquoted value
+            }
+            return (key, value.trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    static func unsetEnv(_ env: String, _ key: String) -> String {
+        env.components(separatedBy: "\n").filter { !$0.hasPrefix(key + "=") }.joined(separator: "\n")
+    }
+
+    /// A value for a .env line. Spaces, # and quotes need double quotes, or phpdotenv cuts the value.
+    static func envQuote(_ value: String) -> String {
+        guard value.contains(where: { " #\"'\\$".contains($0) }) else { return value }
+        return "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
     // MARK: Helpers
 
     func mkdirs(_ path: String) throws {
