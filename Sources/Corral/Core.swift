@@ -805,8 +805,13 @@ final class Corral: @unchecked Sendable {
                 \(site.overrides.nginx ?? "")
                 location / { try_files \(site.isStatamic ? "/static${uri}_$args.html " : "")$uri $uri/ /index.php?$query_string; }
                 location ~ /\\.(?!well-known) { deny all; }
-                location ~ \\.php$ {
-                    try_files $uri =404;
+                # Also /update.php/selection (Drupal) and /index.php/admin (Craft, Joomla, Magento): the rest is PATH_INFO.
+                # try_files clears $fastcgi_path_info, so $path_info keeps it.
+                location ~ [^/]\\.php(/|$) {
+                    fastcgi_split_path_info ^(.+?\\.php)(/.*)$;
+                    set $path_info $fastcgi_path_info;
+                    try_files $fastcgi_script_name =404;
+                    fastcgi_param PATH_INFO $path_info;
                     \(pass)
                     fastcgi_index index.php;
                     fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;

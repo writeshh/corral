@@ -293,6 +293,7 @@ Corral selects the document root in this order:
 
 Corral sends requests for missing files to `index.php`.
 This works for most PHP frameworks.
+A URL such as `/update.php/selection` (Drupal) or `/index.php/admin` (Craft, Joomla) runs that PHP file, with the rest of the URL in `PATH_INFO`.
 
 Some frameworks get more rules:
 

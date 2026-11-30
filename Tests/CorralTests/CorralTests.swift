@@ -1352,4 +1352,6 @@ import Testing
     #expect(!block("app").contains("/static.php") && !block("blog").contains("/get.php"))
     #expect(block("blog").contains("try_files /static${uri}_$args.html $uri $uri/ /index.php?$query_string;"))
     #expect(block("app").contains("location / { try_files $uri $uri/ /index.php?$query_string; }"))
+    // PATH_INFO for every PHP site: /update.php/selection, /index.php/admin
+    #expect(block("app").contains("location ~ [^/]\\.php(/|$) {") && block("app").contains("fastcgi_param PATH_INFO $path_info;"))
 }

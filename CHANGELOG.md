@@ -24,6 +24,10 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The PHP builds have imagick and mongodb as shared extensions. Corral loads them in PHP-FPM and in the `php` command. Update each PHP version in Settings > PHP to get them.
 - `corral db:list`, `db:create`, and `db:drop` manage the databases on the local MySQL server, with no `mysql` client. `corral db` opens a database in the app for `mysql://` links, for example TablePlus. Without a name, each command uses the database of the site in the current folder.
 
+### Fixed
+
+- PHP URLs with a path after the script, such as `/update.php/selection` in Drupal or `/index.php/admin` in Craft and Joomla, gave 404 or the front page. They now run that script and set `PATH_INFO`.
+
 ## [0.11.1] - 2026-11-26
 
 ### Security
