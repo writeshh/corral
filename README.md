@@ -286,12 +286,18 @@ How the recording works:
 Corral selects the document root in this order:
 
 1. The `root` value in the `.corral.json` file of the site
-2. The `public` folder, for Laravel and Symfony
-3. The `web` folder, for Craft CMS, Drupal, and Bedrock
-4. The site folder
+2. The `pub` folder, for Magento 2 (a site with `bin/magento`)
+3. The `public` folder, for Laravel, Symfony, and Statamic
+4. The `web` folder, for Craft CMS, Drupal, and Bedrock
+5. The site folder, for Joomla and older Drupal
 
 Corral sends requests for missing files to `index.php`.
 This works for most PHP frameworks.
+
+Some frameworks get more rules:
+
+- Magento 2: versioned URLs under `/static/` serve the file, `static.php` makes a missing static file, and `get.php` serves missing files under `/media/`. These are the rules of Magento's `nginx.conf.sample`.
+- Statamic: with full static caching, Corral serves the page from `public/static` before PHP runs.
 
 ## WordPress
 

@@ -152,15 +152,22 @@ struct Site: Identifiable, Equatable {
         }
     }
 
-    /// `.corral.json` root, else `public/` (Laravel, Symfony), else `web/` (Craft, Drupal, Bedrock), else the folder.
+    /// `.corral.json` root, else `pub/` (Magento 2), `public/` (Laravel, Symfony, Statamic), `web/` (Craft, Drupal, Bedrock),
+    /// else the folder (Joomla, older Drupal).
     var docroot: String {
         if let root = overrides.root { return URL(fileURLWithPath: root, relativeTo: URL(fileURLWithPath: path + "/")).standardizedFileURL.path }
-        for sub in ["public", "web"] {
+        for sub in (isMagento ? ["pub"] : []) + ["public", "web"] {
             var isDir: ObjCBool = false
             if FileManager.default.fileExists(atPath: "\(path)/\(sub)", isDirectory: &isDir), isDir.boolValue { return "\(path)/\(sub)" }
         }
         return path
     }
+
+    /// Magento 2: bin/magento, served from pub/ with its own rules for /static and /media.
+    var isMagento: Bool { proxy == nil && FileManager.default.fileExists(atPath: path + "/bin/magento") }
+
+    /// Statamic: its `please` command in the folder. Full static caching writes pages to public/static.
+    var isStatamic: Bool { proxy == nil && FileManager.default.fileExists(atPath: path + "/please") }
 
     var isWordPress: Bool {
         proxy == nil && ["wp-load.php", "wp-config.php"].contains { FileManager.default.fileExists(atPath: "\(docroot)/\($0)") }
@@ -767,6 +774,16 @@ final class Corral: @unchecked Sendable {
             }
     """
 
+    /// Magento's nginx.conf.sample: versioned static URLs, static files that Magento writes on the first request,
+    /// and media through get.php.
+    static let magentoRules = """
+            location /static/ {
+                location ~ ^/static/version\\d*/ { rewrite ^/static/version\\d*/(.*)$ /static/$1 last; }
+                if (!-f $request_filename) { rewrite ^/static/(.*)$ /static.php?resource=$1 last; }
+            }
+            location /media/ { try_files $uri $uri/ /get.php$is_args$args; }
+    """
+
     // Front-controller routing (Laravel, Symfony, Statamic, …) plus per-framework rules.
     // Herd instead routes everything through Valet's server.php + PHP drivers.
     private func siteBody(_ site: Site, sock: String, debugSock: String? = nil, https: Bool) -> String {
@@ -784,8 +801,9 @@ final class Corral: @unchecked Sendable {
                 index index.php index.html;
                 charset utf-8;
         \(site.isWordPress ? Self.wordPressRules : "")
+        \(site.isMagento ? Self.magentoRules : "")
                 \(site.overrides.nginx ?? "")
-                location / { try_files $uri $uri/ /index.php?$query_string; }
+                location / { try_files \(site.isStatamic ? "/static${uri}_$args.html " : "")$uri $uri/ /index.php?$query_string; }
                 location ~ /\\.(?!well-known) { deny all; }
                 location ~ \\.php$ {
                     try_files $uri =404;

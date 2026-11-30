@@ -1324,3 +1324,32 @@ import Testing
     #expect(throws: CorralError.self) { try CLI.options(["--size", "1"], ["subject"]) } // unknown option
     #expect(throws: CorralError.self) { try CLI.options(["--"], ["subject"]) } // a bare --: an error, not a crash
 }
+
+@Test func frameworkRules() throws {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("corral-test-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: tmp) }
+    let fm = FileManager.default
+    let make = { (name: String, files: [String]) throws -> Site in
+        for f in files {
+            let path = "\(tmp)/\(name)/\(f)"
+            try fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            if !f.hasSuffix("/") { fm.createFile(atPath: path, contents: Data()) }
+        }
+        return Site(name: name, path: "\(tmp)/\(name)")
+    }
+    let magento = try make("shop", ["bin/magento", "pub/index.php", "public/"]) // pub wins for Magento
+    let statamic = try make("blog", ["please", "public/index.php"])
+    let craft = try make("craft", ["craft", "web/index.php"])
+    let joomla = try make("joomla", ["index.php", "configuration.php"])
+    let laravel = try make("app", ["artisan", "public/index.php", "pub/"]) // pub/ alone means nothing
+    #expect(magento.docroot.hasSuffix("/shop/pub") && statamic.docroot.hasSuffix("/blog/public"))
+    #expect(craft.docroot.hasSuffix("/craft/web") && joomla.docroot.hasSuffix("/joomla") && laravel.docroot.hasSuffix("/app/public"))
+
+    let c = Corral(home: tmp + "/home")
+    let conf = c.nginxConf(sites: [magento, statamic, laravel], installed: ["8.4": "/x"])
+    let block = { (name: String) in conf.components(separatedBy: "server_name ").first { $0.hasPrefix("\(name).test ") } ?? "" }
+    #expect(block("shop").contains("rewrite ^/static/version\\d*/(.*)$ /static/$1 last;") && block("shop").contains("/get.php$is_args$args"))
+    #expect(!block("app").contains("/static.php") && !block("blog").contains("/get.php"))
+    #expect(block("blog").contains("try_files /static${uri}_$args.html $uri $uri/ /index.php?$query_string;"))
+    #expect(block("app").contains("location / { try_files $uri $uri/ /index.php?$query_string; }"))
+}

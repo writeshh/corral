@@ -8,6 +8,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Magento 2 and Statamic sites work without `.corral.json`. Magento 2 is served from `pub/`, with the `/static` and `/media` rules of Magento's `nginx.conf.sample`. Statamic serves pages from its full static cache.
 - `corral mail` has the filters `--to`, `--from`, and `--subject`. `corral mail:show` has `--format text|html|json`. `corral mail:latest` prints the newest message that matches, and `corral mail:delete` deletes one message. The MCP server has a `mail_latest` tool with JSON output.
 - `corral php:update [version|all]` installs the newest build of each installed PHP version. It keeps `php.ini`.
 - `corral ini [version]` opens `php.ini` in the editor of `$VISUAL` or `$EDITOR`, or in the default app.
