@@ -111,24 +111,29 @@ struct QueryRequest: Decodable, Identifiable {
 extension Corral {
     var queriesScript: String { conf + "/queries.php" }
     var queryLog: String { logs + "/queries.jsonl" }
+    /// The folder the bin/ php shims add to PHP_INI_SCAN_DIR while query recording is on. An environment variable, not a -d
+    /// option, so that child processes get it too: `artisan test` starts PHPUnit with PHP_BINARY, not with the shim.
+    var cliIni: String { conf + "/php-cli" }
 
     /// The newest requests first. Lines that do not decode (a write in progress) are skipped.
     static func queryRequests(_ text: String) -> [QueryRequest] {
         text.split(separator: "\n").reversed().compactMap { try? JSONDecoder().decode(QueryRequest.self, from: Data($0.utf8)) }
     }
 
-    /// The auto_prepend_file for "Record requests" (config key `queries`). It runs before the site's code in every PHP-FPM request.
-    /// Laravel: listeners for queries, HTTP client calls, cache events and queue events. WordPress: SAVEQUERIES, read at
-    /// shutdown, and the HTTP API hooks. Other code: nothing is recorded. A request with something to show appends one JSON
-    /// line to logs/queries.jsonl. Nothing leaves the Mac. Queue workers (artisan queue:work) run in the CLI and are not recorded.
+    /// The auto_prepend_file for "Record requests" (config key `queries`). It runs before the site's code in every PHP-FPM request,
+    /// and in each run of the bin/ php shims (see `cliIni`). Laravel: listeners for queries, HTTP client calls, cache events and
+    /// queue events. WordPress: SAVEQUERIES, read at shutdown, and the HTTP API hooks. Other code: nothing is recorded. A request
+    /// or command with something to show appends one JSON line to logs/queries.jsonl. Nothing leaves the Mac.
     var queriesPHP: String {
         let log = queryLog.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
         return #"""
         <?php
         // Written by Corral for Insights > Requests. Turn it off there.
-        if (PHP_SAPI === 'fpm-fcgi') (static function () {
+        if (PHP_SAPI === 'fpm-fcgi' || PHP_SAPI === 'cli') (static function () {
             $queries = []; $http = []; $cache = []; $jobs = []; $started = [];
             $start = microtime(true);
+            // A command shows as "CLI <folder>: artisan migrate". The folder names the site.
+            $cli = PHP_SAPI === 'cli' ? basename((string) getcwd()) . ': ' . implode(' ', array_merge([basename($_SERVER['argv'][0] ?? 'php')], array_slice($_SERVER['argv'] ?? [], 1))) : null;
             $caller = static function () {
                 foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 60) as $f) {
                     if (isset($f['file']) && !str_contains($f['file'], '/vendor/') && $f['file'] !== __FILE__) return $f['file'] . ':' . $f['line'];
@@ -137,6 +142,7 @@ extension Corral {
             };
             // ponytail: Laravel has no hook before it boots, so this autoloader waits for its event dispatcher, adds
             // the listeners, and removes itself. Without Laravel it stays and returns at once. A C extension (like Herd's) could hook PDO.
+            // So in a test run, where each test makes a new application, only the first application is recorded.
             $hook = static function () use (&$hook, &$queries, &$http, &$cache, &$jobs, $caller) {
                 if (!class_exists('Illuminate\Foundation\Application', false)) return;
                 $app = \Illuminate\Container\Container::getInstance();
@@ -144,6 +150,8 @@ extension Corral {
                 spl_autoload_unregister($hook);
                 $events = $app['events'];
                 $events->listen('Illuminate\Database\Events\QueryExecuted', static function ($e) use (&$queries, $caller) {
+                    // ponytail: a queue worker runs for hours, so the list stops at 5000 queries to keep memory low.
+                    if (count($queries) >= 5000) return;
                     $bindings = array_map(static fn ($b) => match (true) {
                         $b === null => null,
                         $b instanceof \DateTimeInterface => $b->format('Y-m-d H:i:s'),
@@ -186,7 +194,8 @@ extension Corral {
                     break;
                 }
             }
-            if (!$owns && !defined('SAVEQUERIES')) define('SAVEQUERIES', true);
+            // Not in the CLI: WP-CLI commands such as search-replace run a query for each row, and WordPress keeps each one in memory.
+            if ($cli === null && !$owns && !defined('SAVEQUERIES')) define('SAVEQUERIES', true);
             // WordPress reads hooks that exist before it loads (WP_Hook::build_preinitialized_hooks). pre_http_request
             // marks the start, http_api_debug the end of each wp_remote_* call.
             $GLOBALS['wp_filter']['pre_http_request'][-1000][] = ['accepted_args' => 3, 'function' => static function ($pre, $args, $url) use (&$started) {
@@ -200,7 +209,7 @@ extension Corral {
                            'ms' => $begin === null ? null : round((microtime(true) - $begin) * 1000, 1), 'error' => $error];
             }];
 
-            register_shutdown_function(static function () use (&$queries, &$http, &$cache, &$jobs, &$hook, $start) {
+            register_shutdown_function(static function () use (&$queries, &$http, &$cache, &$jobs, &$hook, $start, $cli) {
                 spl_autoload_unregister($hook);
                 global $wpdb;
                 foreach (isset($wpdb->queries) && is_array($wpdb->queries) ? $wpdb->queries : [] as $q) {
@@ -211,8 +220,8 @@ extension Corral {
                 $log = '\#(log)';
                 if (@filesize($log) > 20 << 20) @file_put_contents($log, ''); // keep the file small: start again at 20 MB
                 $line = json_encode([
-                    'time' => $start, 'method' => $_SERVER['REQUEST_METHOD'] ?? '', 'status' => http_response_code() ?: null,
-                    'url' => ($_SERVER['HTTP_HOST'] ?? '') . ($_SERVER['REQUEST_URI'] ?? ''),
+                    'time' => $start, 'method' => $cli === null ? $_SERVER['REQUEST_METHOD'] ?? '' : 'CLI', 'status' => http_response_code() ?: null,
+                    'url' => $cli ?? ($_SERVER['HTTP_HOST'] ?? '') . ($_SERVER['REQUEST_URI'] ?? ''),
                     'queries' => $queries, 'http' => $http, 'cache' => $cache, 'jobs' => $jobs,
                 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
                 if ($line !== false) @file_put_contents($log, $line . "\n", FILE_APPEND | LOCK_EX);

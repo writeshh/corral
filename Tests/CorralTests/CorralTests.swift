@@ -175,6 +175,17 @@ import Testing
     // No bundled phars: the shims look only in tools/.
     try c.writeShims(["8.4": fpm], pharDir: nil)
     #expect(!(try String(contentsOfFile: c.binDir + "/wp", encoding: .utf8)).contains(phars))
+    // Query recording: the shims add the ini folder to PHP_INI_SCAN_DIR, so child processes record too.
+    #expect(!(try String(contentsOfFile: c.binDir + "/php", encoding: .utf8)).contains("PHP_INI_SCAN_DIR"))
+    c.config.queries = true
+    try c.writeShims(["8.4": fpm], pharDir: nil)
+    for name in ["php", "php84", "wp"] {
+        #expect(try String(contentsOfFile: c.binDir + "/" + name, encoding: .utf8).hasPrefix("#!/bin/sh\nexport PHP_INI_SCAN_DIR=\"${PHP_INI_SCAN_DIR}:\(c.cliIni)\"\n"))
+    }
+    #expect(try String(contentsOfFile: c.cliIni + "/corral-queries.ini", encoding: .utf8) == "auto_prepend_file = \"\(c.queriesScript)\"\n")
+    c.config.queries = false
+    try c.writeShims(["8.4": fpm], pharDir: nil)
+    #expect(!FileManager.default.fileExists(atPath: c.cliIni))
 }
 
 @Test func toolReleasesAndInstall() throws {
@@ -909,7 +920,8 @@ import Testing
     #expect(more.count == 1 && more[0].http?.count == 2 && more[0].http?[1].status == nil)
     #expect(more[0].counts == "2 HTTP · 3 cache (2 hits) · 1 job")
     #expect(more[0].jobs?.first?.job == "App\\Jobs\\Mail")
-    #expect(c.queriesPHP.contains("if (!$owns && !defined('SAVEQUERIES')) define('SAVEQUERIES', true);")) // a wp-config.php value wins
+    // A wp-config.php value wins. WP-CLI commands do not save queries: search-replace runs one for each row.
+    #expect(c.queriesPHP.contains("if ($cli === null && !$owns && !defined('SAVEQUERIES')) define('SAVEQUERIES', true);"))
     #expect(c.queriesPHP.contains("Illuminate\\Http\\Client\\Events\\ResponseReceived") && c.queriesPHP.contains("['wp_filter']['http_api_debug']"))
 }
 

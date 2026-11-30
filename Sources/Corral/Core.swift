@@ -956,12 +956,20 @@ final class Corral: @unchecked Sendable {
             try FileManager.default.createSymbolicLink(atPath: binDir + "/corral", withDestinationPath: exe)
         }
         let global = globalPHP(installed)
+        // Query recording: the CLI records too, through an ini file that child processes also read.
+        try? FileManager.default.removeItem(atPath: cliIni)
+        var env = ""
+        if config.queries {
+            try mkdirs(cliIni)
+            try "auto_prepend_file = \"\(queriesScript)\"\n".write(toFile: cliIni + "/corral-queries.ini", atomically: true, encoding: .utf8)
+            env = "export PHP_INI_SCAN_DIR=\"${PHP_INI_SCAN_DIR}:\(cliIni)\"\n"
+        }
         for (v, fpm) in installed {
             let ini = iniArgs(fpm) + phpOverrides().flatMap { ["-d", "\($0.0)=\($0.1)"] }
             let args = ([cliPath(fpm)] + ini).map { "\"\($0)\"" }.joined(separator: " ")
             for name in ["php" + v.replacingOccurrences(of: ".", with: "")] + (v == global ? ["php"] : []) {
                 let path = "\(binDir)/\(name)"
-                try "#!/bin/sh\nexec \(args) \"$@\"\n".write(toFile: path, atomically: true, encoding: .utf8)
+                try "#!/bin/sh\n\(env)exec \(args) \"$@\"\n".write(toFile: path, atomically: true, encoding: .utf8)
                 chmod(path, 0o755)
             }
             guard v == global else { continue }
@@ -973,7 +981,7 @@ final class Corral: @unchecked Sendable {
                 if let pharDir { lines.append("[ -f \"$p\" ] || p=\"\(pharDir)/\(tool.file)\"") }
                 lines.append("[ -f \"$p\" ] || { echo \"\(tool.title) is not installed. Run: corral tools:update \(tool.name)\" >&2; exit 1; }")
                 let path = "\(binDir)/\(tool.name)"
-                try "#!/bin/sh\n\(lines.joined(separator: "\n"))\nexec \(args) \(flags)\"$p\" \"$@\"\n".write(toFile: path, atomically: true, encoding: .utf8)
+                try "#!/bin/sh\n\(env)\(lines.joined(separator: "\n"))\nexec \(args) \(flags)\"$p\" \"$@\"\n".write(toFile: path, atomically: true, encoding: .utf8)
                 chmod(path, 0o755)
             }
         }

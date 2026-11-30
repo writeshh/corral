@@ -273,15 +273,22 @@ Insights shows information from your sites. All of it stays on your Mac.
   - The site name is the inbox, so you can see which site sent a message.
 
   In a terminal, `corral mail` lists the messages, `corral mail:links` prints the links of the newest one, and `corral mail:attachments` saves its attachments. In a test, `corral mail:wait <inbox>` waits until the site sends the next message.
-- **Requests**: turn on "Record requests", or run `corral queries on`. Each request of a Laravel or WordPress site then records its SQL queries (with the time and the code that ran each one) and its outgoing HTTP calls (with status and time). Laravel sites also record cache events (hits, misses, writes, deletes, grouped by key) and queue events (jobs queued, and jobs that run or fail in the request). Insights shows the newest 200 requests, marks queries slower than 100 ms and HTTP calls slower than 1 s, and counts repeated queries (often an N+1 problem). `corral queries:list [n]` prints the newest `n` requests. Queue workers (`php artisan queue:work`) run outside PHP-FPM, so Corral does not record the jobs that they run.
+- **Requests**: turn on "Record requests", or run `corral queries on`. Each request of a Laravel or WordPress site then records its SQL queries (with the time and the code that ran each one) and its outgoing HTTP calls (with status and time). Laravel sites also record cache events (hits, misses, writes, deletes, grouped by key) and queue events (jobs queued, and jobs that run or fail in the request). Insights shows the newest 200 requests, marks queries slower than 100 ms and HTTP calls slower than 1 s, and counts repeated queries (often an N+1 problem). `corral queries:list [n]` prints the newest `n` requests.
+
+Commands that you run with Corral's `php` (for example `php artisan migrate`) record too, as one entry when the command ends. Insights shows them as `CLI <folder>: <command>`.
 
 How the recording works:
 
 - Corral adds `auto_prepend_file` to each PHP-FPM pool. The file runs before the site's code.
+- For the command line, the `php`, `composer`, `wp`, and `laravel` commands in Corral's `bin/` folder add an ini folder to `PHP_INI_SCAN_DIR`. Child processes keep the variable, so `php artisan test` records the PHPUnit process too.
 - In Laravel, it listens for the query, HTTP client, cache, and queue events. In WordPress, it turns on `SAVEQUERIES` and reads `$wpdb->queries` at the end of the request, and it adds the `pre_http_request` and `http_api_debug` hooks before WordPress loads.
 - Each request with something to show adds one line to `logs/queries.jsonl` in Corral's folder. The file starts again at 20 MB.
 - Other PHP code records nothing. A site that sets its own `auto_prepend_file` (for example in `.user.ini`) keeps it, and records nothing.
 - If `wp-config.php` defines `SAVEQUERIES`, Corral uses that value and does not define the constant itself. With `false`, Corral records no queries for that site.
+- Limits on the command line:
+  - A test run records only the first test. Each Laravel test makes a new application, and Corral listens to the first one.
+  - A queue worker writes its entry when it stops, with 5000 queries at most.
+  - WP-CLI commands do not record queries. `SAVEQUERIES` keeps each query in memory, and a command such as `wp search-replace` runs one query for each row.
 
 ## Document root
 
