@@ -1271,3 +1271,56 @@ import Testing
     let tricky = #"say "hi" \ #1"#
     #expect(Corral.envValues("K=" + Corral.envQuote(tricky)).first?.value == tricky) // escapes round trip
 }
+
+@Test func mailFormatsAndFilters() throws {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("corral-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    let eml = """
+    From: Shop <shop@example.com>\r
+    To: Ann <ann@example.com>\r
+    Subject: Verify your email\r
+    X-Corral-Inbox: shop\r
+    Content-Type: multipart/mixed; boundary="b1"\r
+    \r
+    --b1\r
+    Content-Type: multipart/alternative; boundary="b2"\r
+    \r
+    --b2\r
+    Content-Type: text/plain; charset=utf-8\r
+    Content-Transfer-Encoding: quoted-printable\r
+    \r
+    Gr=C3=BC=C3=9Fe, click https://shop.test/verify?id=1\r
+    --b2\r
+    Content-Type: text/html; charset=utf-8\r
+    \r
+    <p><a href="https://shop.test/verify?id=1&amp;x=2">Verify</a></p>\r
+    --b2--\r
+    --b1\r
+    Content-Type: application/pdf; name="invoice.pdf"\r
+    Content-Transfer-Encoding: base64\r
+    \r
+    JVBERg==\r
+    --b1--\r
+    """
+    let file = tmp.appendingPathComponent("1795000000000-a.eml")
+    try eml.write(to: file, atomically: true, encoding: .utf8)
+    let raw = try Data(contentsOf: file)
+    #expect(MailMessage.body(raw, type: "text/plain")?.hasPrefix("Grüße, click") == true) // quoted-printable, UTF-8
+    #expect(MailMessage.body(raw, type: "text/html")?.contains("<a href") == true)
+    #expect(MailMessage.attachments(raw).map(\.name) == ["invoice.pdf"]) // the text parts are not attachments
+
+    let m = MailMessage(url: file)
+    #expect(m.matches(["to": "ANN@", "subject": "verify"]) && !m.matches(["from": "bank"]))
+    let json = try #require(try JSONSerialization.jsonObject(with: Data(CLI.mailText(m, format: "json").utf8)) as? [String: Any])
+    #expect(json["subject"] as? String == "Verify your email" && json["inbox"] as? String == "shop")
+    #expect((json["attachments"] as? [[String: Any]])?.first?["size"] as? Int == 4)
+    #expect((json["links"] as? [String])?.contains("https://shop.test/verify?id=1&x=2") == true)
+    #expect(throws: CorralError.self) { try CLI.mailText(m, format: "pdf") }
+
+    let opts = try CLI.options(["shop", "--to=ann", "--subject", "Verify me", "2"], ["to", "subject"])
+    #expect(opts.rest == ["shop", "2"] && opts.values == ["to": "ann", "subject": "Verify me"])
+    #expect(throws: CorralError.self) { try CLI.options(["--subject"], ["subject"]) } // no value
+    #expect(throws: CorralError.self) { try CLI.options(["--size", "1"], ["subject"]) } // unknown option
+    #expect(throws: CorralError.self) { try CLI.options(["--"], ["subject"]) } // a bare --: an error, not a crash
+}

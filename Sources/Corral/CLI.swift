@@ -60,8 +60,13 @@ enum CLI {
       new <name> [options]         create a Laravel project with `laravel new` in the parked folder (the current
                                    folder if it is parked), then serve it at https://<name>.<tld>. Options go to
                                    the installer. Corral adds --no-boost unless you pass --boost.
-      mail [inbox]                 list caught mail, newest first (the menu bar app catches it on 127.0.0.1:2525)
-      mail:show [n] | mail:links [n]   print message n (1 = newest) as raw .eml, or only its links
+      mail [inbox] [--to t] [--from f] [--subject s]
+                                   list caught mail, newest first (the menu bar app catches it on 127.0.0.1:2525).
+                                   The filters match a part of the header, in any case. Numbers stay as in the full list.
+      mail:show [n] [--format raw|text|html|json] | mail:links [n]
+                                   print message n (1 = newest) as raw .eml, its text or HTML part, or JSON; or only its links
+      mail:latest [inbox] [filters] [--format f]   print the newest message that matches, like mail:show
+      mail:delete <n>              delete message n
       mail:wait [inbox] [--timeout s]  wait for the next mail (60 s by default) and print it as in `mail`
       mail:attachments [n] [folder]    save the attachments of message n (1 = newest) to the folder (current by default)
       mail:use [name]              send the site's mail to Corral (Laravel: .env, WordPress: a mu-plugin)
@@ -558,10 +563,22 @@ enum CLI {
                 let host = try serveNewProject(corral, name: name, dir: dir)
                 print("https://\(host)")
                 NSWorkspace.shared.open(URL(string: "https://\(host)")!)
-            case "mail":
-                let list = MailMessage.all(in: URL(fileURLWithPath: corral.mailDir)).filter { arg1 == nil || $0.inbox == arg1 }
+            case "mail", "mail:latest":
+                let (rest, opts) = try options(Array(args.dropFirst()), ["to", "from", "subject", "format"])
+                let list = MailMessage.all(in: URL(fileURLWithPath: corral.mailDir)).enumerated()
+                    .filter { (rest.first == nil || $0.element.inbox == rest.first) && $0.element.matches(opts) }
+                if args[0] == "mail:latest" {
+                    guard let m = list.first?.element else { throw CorralError("No mail matches.") }
+                    print(try mailText(m, format: opts["format"] ?? "raw"))
+                    break
+                }
                 if list.isEmpty { print(corral.config.mail ? "No mail." : "No mail. Turn on mail in Insights > Mail in the menu bar app.") }
-                for (i, m) in list.enumerated() { print(mailLine(i + 1, m)) }
+                for (i, m) in list { print(mailLine(i + 1, m)) }
+            case "mail:delete":
+                let list = MailMessage.all(in: URL(fileURLWithPath: corral.mailDir))
+                guard let n = arg1.flatMap(Int.init), list.indices.contains(n - 1) else { throw CorralError("Usage: corral mail:delete <n>. Run corral mail to see the list.") }
+                try FileManager.default.removeItem(at: list[n - 1].url)
+                print("Deleted message \(n): \(list[n - 1].subject)")
             case "mail:wait":
                 var rest = Array(args.dropFirst()), timeout = 60.0
                 if let i = rest.firstIndex(of: "--timeout") {
@@ -579,10 +596,11 @@ enum CLI {
                 if files.isEmpty { print("Message \(n) has no attachments.") }
                 for file in files { print(try saveAttachment(file.name, file.data, in: absolute(arg2 ?? ".", cwd))) }
             case "mail:show", "mail:links":
+                let (rest, opts) = try options(Array(args.dropFirst()), ["format"])
                 let list = MailMessage.all(in: URL(fileURLWithPath: corral.mailDir))
-                guard let n = Int(arg1 ?? "1"), list.indices.contains(n - 1) else { throw CorralError("No message \(arg1 ?? "1"). Run corral mail to see the list.") }
-                let raw = String(decoding: try Data(contentsOf: list[n - 1].url), as: UTF8.self)
-                if args[0] == "mail:show" { print(raw) } else { MailMessage.links(raw).forEach { print($0) } }
+                guard let n = Int(rest.first ?? "1"), list.indices.contains(n - 1) else { throw CorralError("No message \(rest.first ?? "1"). Run corral mail to see the list.") }
+                if args[0] == "mail:show" { print(try mailText(list[n - 1], format: opts["format"] ?? "raw")) }
+                else { MailMessage.links(String(decoding: try Data(contentsOf: list[n - 1].url), as: UTF8.self)).forEach { print($0) } }
             case "mail:use":
                 let site = try corral.site(named: arg1)
                 guard site.proxy == nil, FileManager.default.fileExists(atPath: site.path + "/artisan") || Corral.wordPressContent(site.path) != nil else {
@@ -905,6 +923,43 @@ enum CLI {
     }
 
     /// One line of `corral mail`: number, date, inbox, sender, subject.
+    /// Takes `--key value` and `--key=value` options out of args. Other words stay, in order.
+    static func options(_ args: [String], _ keys: Set<String>) throws -> (rest: [String], values: [String: String]) {
+        var rest: [String] = [], values: [String: String] = [:], i = 0
+        while i < args.count {
+            let word = args[i]
+            if word.hasPrefix("--"), word.count > 2, case let parts = word.dropFirst(2).split(separator: "=", maxSplits: 1), keys.contains(String(parts[0])) {
+                if parts.count == 2 { values[String(parts[0])] = String(parts[1]) }
+                else if i + 1 < args.count { values[String(parts[0])] = args[i + 1]; i += 1 }
+                else { throw CorralError("\(word) needs a value.") }
+            } else if word.hasPrefix("--") {
+                throw CorralError("Unknown option \(word). Use \(keys.sorted().map { "--" + $0 }.joined(separator: ", ")).")
+            } else { rest.append(word) }
+            i += 1
+        }
+        return (rest, values)
+    }
+
+    /// One message for mail:show and mail:latest: the raw .eml, its text or HTML part, or JSON with all of it.
+    static func mailText(_ m: MailMessage, format: String) throws -> String {
+        let raw = try Data(contentsOf: m.url)
+        switch format {
+        case "raw": return String(decoding: raw, as: UTF8.self)
+        case "text", "html":
+            guard let body = MailMessage.body(raw, type: "text/" + (format == "text" ? "plain" : "html")) else { throw CorralError("The message has no \(format) part.") }
+            return body
+        case "json":
+            let record: [String: Any] = [
+                "subject": m.subject, "from": m.from, "to": m.to, "inbox": m.inbox, "date": m.date.ISO8601Format(),
+                "text": MailMessage.body(raw, type: "text/plain") ?? NSNull(), "html": MailMessage.body(raw, type: "text/html") ?? NSNull(),
+                "links": MailMessage.links(String(decoding: raw, as: UTF8.self)),
+                "attachments": MailMessage.attachments(raw).map { ["name": $0.name, "size": $0.data.count] },
+            ]
+            return jsonText(record)
+        default: throw CorralError("Use --format raw, text, html, or json.")
+        }
+    }
+
     static func mailLine(_ n: Int, _ m: MailMessage) -> String {
         "\(n)\t\(m.date.formatted(date: .numeric, time: .shortened))\t\(m.inbox.isEmpty ? "-" : m.inbox)\t\(m.from)\t\(m.subject)"
     }

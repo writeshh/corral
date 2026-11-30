@@ -84,12 +84,23 @@ extension MailMessage {
     /// The parts of a raw message that have a file name, decoded, in order. Nested multipart bodies count too.
     // ponytail: no RFC 2231 continuations (filename*0=…). Mailers use them only for very long names.
     static func attachments(_ raw: Data) -> [(name: String, data: Data)] {
+        parts(raw).compactMap { p in p.name.map { ($0, p.data) } }
+    }
+
+    /// The first text/plain or text/html part that is not an attachment, as UTF-8 text.
+    // ponytail: reads every charset as UTF-8, the charset of nearly all app mail.
+    static func body(_ raw: Data, type: String) -> String? {
+        parts(raw).first { $0.name == nil && $0.type.lowercased().hasPrefix(type) }.map { String(decoding: $0.data, as: UTF8.self) }
+    }
+
+    /// Every leaf part of a raw message, decoded, in order: its content type, file name, and data.
+    static func parts(_ raw: Data) -> [(type: String, name: String?, data: Data)] {
         // Latin-1 keeps every byte, so an 8bit part comes back unchanged.
         let text = String(data: raw, encoding: .isoLatin1) ?? ""
         return entity(text.replacingOccurrences(of: "\r\n", with: "\n"))
     }
 
-    private static func entity(_ text: String) -> [(name: String, data: Data)] {
+    private static func entity(_ text: String) -> [(type: String, name: String?, data: Data)] {
         let split = text.range(of: "\n\n")
         let head = split.map { String(text[..<$0.lowerBound]) } ?? text
         let body = split.map { String(text[$0.upperBound...]) } ?? ""
@@ -100,13 +111,20 @@ extension MailMessage {
             if let end = parts.firstIndex(where: { $0.hasPrefix("--") }) { parts = parts[..<end] }
             return parts.flatMap { part in entity(part.firstIndex(of: "\n").map { String(part[part.index(after: $0)...]) } ?? "") }
         }
-        guard let name = fields["content-disposition"].flatMap({ param($0, "filename") }) ?? param(type, "name") else { return [] }
+        let name = fields["content-disposition"].flatMap({ param($0, "filename") }) ?? param(type, "name")
         let data: Data? = switch fields["content-transfer-encoding"]?.lowercased().trimmingCharacters(in: .whitespaces) {
         case "base64": Data(base64Encoded: body, options: .ignoreUnknownCharacters)
         case "quoted-printable": quotedPrintable(body)
         default: body.data(using: .isoLatin1)
         }
-        return data.map { [(name, $0)] } ?? []
+        return data.map { [(type, name, $0)] } ?? []
+    }
+
+    /// --to, --from and --subject of the mail commands: parts of the header, in any case.
+    func matches(_ filters: [String: String]) -> Bool {
+        [("to", to), ("from", from), ("subject", subject)].allSatisfy { key, value in
+            filters[key].map { value.localizedCaseInsensitiveContains($0) } ?? true
+        }
     }
 
     /// A header parameter such as filename="a.pdf", name=a.pdf, or filename*=utf-8''%C3%A4.pdf (RFC 2231).

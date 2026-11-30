@@ -107,8 +107,10 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral wp:import <dump> [name]` | Import a SQL dump into a WordPress site and change its address to `<name>.test`. See [WordPress setup](#wordpress-setup). |
 | `corral new <name> [options]` | Create a Laravel project in the parked folder and serve it over HTTPS. See [New Laravel projects](#new-laravel-projects). |
 | `corral laravel:setup [name] [--seed]` | Set up a cloned Laravel project in the current folder. See [Laravel setup](#laravel-setup). |
-| `corral mail [inbox]` | List the mail that Corral caught, newest first. See [Insights](#insights). |
-| `corral mail:show [n]` | Print message `n` (1 is the newest) as a raw `.eml` file. |
+| `corral mail [inbox] [--to t] [--from f] [--subject s]` | List the mail that Corral caught, newest first. The filters match a part of the header, in any case. The numbers stay the same as in the full list. See [Insights](#insights). |
+| `corral mail:show [n] [--format f]` | Print message `n` (1 is the newest) as a raw `.eml` file. `--format text` or `--format html` prints only that part. `--format json` prints the headers, both parts, the links, and the attachment names. |
+| `corral mail:latest [inbox] [filters] [--format f]` | Print the newest message that matches, like `mail:show`. |
+| `corral mail:delete <n>` | Delete message `n`. |
 | `corral mail:links [n]` | Print the links in message `n`, for example a link to verify an email address. |
 | `corral mail:wait [inbox] [--timeout s]` | Wait for the next mail, for example in a test after a sign-up, and print it like `corral mail`. Without an inbox, any new mail counts. It fails after 60 seconds, or after `--timeout`. |
 | `corral mail:attachments [n] [folder]` | Save the attachments of message `n` in a folder (the current folder by default). |

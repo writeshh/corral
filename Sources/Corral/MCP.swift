@@ -24,6 +24,8 @@ extension CLI {
         Tool(name: "queries", description: "Show what the newest requests recorded: SQL queries with timing and caller, HTTP calls, cache and queue events. Query recording must be on.",
              command: ["queries:list"], params: [("count", "Number of requests, newest last. Default 1", false)]),
         Tool(name: "mail_list", description: "List the mail that Corral caught, newest first. Message 1 is the newest.", command: ["mail"], params: [("inbox", "Only this inbox (the site name)", false)]),
+        Tool(name: "mail_latest", description: "Show the newest caught message as JSON: subject, from, to, text and HTML parts, links, and attachment names.",
+             command: ["mail:latest", "--format=json"], params: [("inbox", "Only this inbox (the site name)", false)]),
         Tool(name: "mail_show", description: "Show one caught message as raw .eml.", command: ["mail:show"], params: [("n", "Message number, 1 is the newest. Default 1", false)]),
         Tool(name: "mail_links", description: "List the links in one caught message, for example a link to verify an email address.", command: ["mail:links"], params: [("n", "Message number, 1 is the newest. Default 1", false)]),
         Tool(name: "db_list", description: "List the databases on the local MySQL server (127.0.0.1, user root).", command: ["db:list"]),
