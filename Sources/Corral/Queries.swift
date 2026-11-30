@@ -59,6 +59,45 @@ struct QueryRequest: Decodable, Identifiable {
     /// Queries that ran more than once with the same SQL: often an N+1 problem.
     var repeated: Int { queries.count - Set(queries.map(\.sql)).count }
 
+    /// A problem that queries:analyze names. kind: "n+1", "duplicate", "slow query", or "slow http".
+    struct Finding: Equatable {
+        let kind: String, count: Int, ms: Double, text: String, caller: String?
+        var json: [String: Any] { ["kind": kind, "count": count, "ms": ms, "text": text, "caller": caller ?? NSNull()] }
+    }
+
+    /// The SQL with each value replaced by ?, so the same query with other values has the same shape.
+    /// IN lists become IN (?). WordPress writes values into the SQL. Laravel sends them as bindings.
+    static func shape(_ sql: String) -> String {
+        sql.replacing(/'(?:[^'\\]|\\.|'')*'/, with: "?")
+            // Not \b: Swift's \b follows Unicode word rules and reads "2,3" as one word. Swift has no lookbehind,
+            // so the character before a number is part of the match and goes back in.
+            .replacing(/(^|[^A-Za-z0-9_])\d+(?:\.\d+)?(?![A-Za-z0-9_])/) { "\($0.1)?" }
+            .replacing(/(^|[^A-Za-z0-9_])((?i:in))\s*\(\s*\?(?:\s*,\s*\?)*\s*\)/) { "\($0.1)\($0.2) (?)" }
+    }
+
+    /// Slow: a query of 100 ms or more, an HTTP call of 1 s or more (the red values in Insights > Requests).
+    /// N+1: one query shape 5 or more times with other values. Duplicate: the same query with the same values again.
+    /// Statements that must run again: transaction control, session settings, and FOUND_ROWS() after each paged query.
+    static func repeatsByDesign(_ sql: String) -> Bool {
+        sql.wholeMatch(of: /(?is)\s*(begin|commit|rollback|start transaction|savepoint|release savepoint|set\s|select found_rows\(\)).*/) != nil
+    }
+
+    func findings() -> [Finding] {
+        var out: [Finding] = []
+        // The caller that runs the most queries of a group: in a loop, the one place to fix.
+        let caller = { (group: [Query]) in Dictionary(grouping: group.compactMap(\.caller), by: { $0 }).max { $0.value.count < $1.value.count }?.key }
+        let checked = queries.filter { !Self.repeatsByDesign($0.sql) }
+        for group in Dictionary(grouping: checked, by: { Self.shape($0.sql) }).values where group.count >= 5 && Set(group.map(\.filled)).count > 1 {
+            out.append(Finding(kind: "n+1", count: group.count, ms: group.reduce(0) { $0 + $1.ms }, text: Self.shape(group[0].sql), caller: caller(group)))
+        }
+        for group in Dictionary(grouping: checked, by: \.filled).values where group.count > 1 {
+            out.append(Finding(kind: "duplicate", count: group.count, ms: group.reduce(0) { $0 + $1.ms }, text: group[0].filled, caller: caller(group)))
+        }
+        for q in queries where q.ms >= 100 { out.append(Finding(kind: "slow query", count: 1, ms: q.ms, text: q.filled, caller: q.caller)) }
+        for h in http ?? [] where (h.ms ?? 0) >= 1000 { out.append(Finding(kind: "slow http", count: 1, ms: h.ms ?? 0, text: "\(h.method) \(h.url)", caller: nil)) }
+        return out.sorted { ($0.ms, $0.count) > ($1.ms, $1.count) }
+    }
+
     /// "12 queries · 2 HTTP · 5 cache (3 hits) · 1 job"
     var counts: String {
         var parts = queries.isEmpty ? [] : ["\(queries.count) \(queries.count == 1 ? "query" : "queries") · \(totalMs.formatted(.number.precision(.fractionLength(1)))) ms"]

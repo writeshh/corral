@@ -103,6 +103,8 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral profiles` | List the profiler files. |
 | `corral queries [on\|off]` | Record the SQL queries, HTTP calls, and cache and queue events of Laravel and WordPress requests. See [Insights](#insights). |
 | `corral queries:list [n]` | Print what the newest `n` requests recorded. |
+| `corral queries:watch [--json]` | Print each new request as Corral records it, until you press Ctrl-C. With `--json`, each request is one JSON line. |
+| `corral queries:analyze [n] [--json]` | Show the problems in the newest `n` requests (20 by default): N+1 queries, duplicate queries, slow queries (100 ms or more), and slow HTTP calls (1 s or more). |
 | `corral wp:defaults [options]` | Show or change the admin user, password, email, locale, and table prefix of `wp:setup`. |
 | `corral wp:import <dump> [name]` | Import a SQL dump into a WordPress site and change its address to `<name>.test`. See [WordPress setup](#wordpress-setup). |
 | `corral new <name> [options]` | Create a Laravel project in the parked folder and serve it over HTTPS. See [New Laravel projects](#new-laravel-projects). |

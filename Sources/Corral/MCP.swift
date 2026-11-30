@@ -23,6 +23,8 @@ extension CLI {
         Tool(name: "unsecure", description: "Serve a site over HTTP.", command: ["unsecure"], params: [("site", "Site name. Default: the site in the server's folder", false)]),
         Tool(name: "queries", description: "Show what the newest requests recorded: SQL queries with timing and caller, HTTP calls, cache and queue events. Query recording must be on.",
              command: ["queries:list"], params: [("count", "Number of requests, newest last. Default 1", false)]),
+        Tool(name: "queries_analyze", description: "Find N+1 queries, duplicate queries, slow queries (100 ms or more) and slow HTTP calls (1 s or more) in the newest recorded requests, as JSON.",
+             command: ["queries:analyze", "--json"], params: [("count", "Number of requests. Default 20", false)]),
         Tool(name: "mail_list", description: "List the mail that Corral caught, newest first. Message 1 is the newest.", command: ["mail"], params: [("inbox", "Only this inbox (the site name)", false)]),
         Tool(name: "mail_latest", description: "Show the newest caught message as JSON: subject, from, to, text and HTML parts, links, and attachment names.",
              command: ["mail:latest", "--format=json"], params: [("inbox", "Only this inbox (the site name)", false)]),

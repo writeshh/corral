@@ -49,6 +49,9 @@ enum CLI {
       queries [on|off]             record the SQL queries, HTTP calls, cache and queue events of Laravel and
                                    WordPress requests for Insights > Requests
       queries:list [n]             print what the newest n requests recorded (default 1)
+      queries:watch                print each new request as it is recorded, until Ctrl-C. With --json: one JSON line each.
+      queries:analyze [n]          name N+1 queries, duplicate queries, slow queries (100 ms) and slow HTTP calls (1 s)
+                                   in the newest n requests (default 20)
       wp:defaults [--user u] [--password p] [--email e] [--locale l] [--prefix p]
                                    the admin user, password, email, locale and table prefix of wp:setup
       wp:import <dump> [name]      import a SQL dump (.sql or .sql.gz) into the site's database, then replace
@@ -92,11 +95,11 @@ enum CLI {
       trust                        trust the local CA in your login keychain
       update                       install the newest release from GitHub
 
-    Add --json to status, sites, secured or php:list for output that scripts can read.
+    Add --json to status, sites, secured, php:list, queries:watch or queries:analyze for output that scripts can read.
     Run with no arguments to launch the menu bar app.
     """
 
-    static let jsonCommands: Set<String> = ["status", "start", "restart", "sites", "secured", "php:list"]
+    static let jsonCommands: Set<String> = ["status", "start", "restart", "sites", "secured", "php:list", "queries:watch", "queries:analyze"]
 
     /// Sorted keys and no escaped slashes: stable output that diffs well and reads well.
     static func jsonText(_ value: Any) -> String {
@@ -434,6 +437,30 @@ enum CLI {
                     for j in r.jobs ?? [] { print("  job \(j.event) \(j.job)\(j.error.map { ": \($0)" } ?? "")") }
                     for q in r.queries { print("  \(q.ms.formatted(.number.precision(.fractionLength(2)))) ms  \(q.filled)\(q.caller.map { "  [\($0)]" } ?? "")") }
                 }
+            case "queries:watch":
+                if !corral.config.queries { FileHandle.standardError.write(Data("Query recording is off. Run: corral queries on\n".utf8)) }
+                watchQueries(corral.queryLog, json: json)
+            case "queries:analyze":
+                let requests = Array(Corral.queryRequests(Corral.tail(corral.queryLog, bytes: 8 << 20)).prefix(Int(arg1 ?? "20") ?? 20))
+                if json {
+                    printJSON(requests.map { r in
+                        ["time": r.time, "method": r.method, "url": r.url, "status": r.status ?? NSNull(), "queries": r.queries.count,
+                         "findings": r.findings().map(\.json)] as [String: Any]
+                    })
+                    break
+                }
+                var found = 0
+                for r in requests.reversed() {
+                    let list = r.findings()
+                    guard !list.isEmpty else { continue }
+                    found += 1
+                    print("\(r.method) \(r.url)  \(r.counts)")
+                    for f in list {
+                        let ms = f.ms.formatted(.number.precision(.fractionLength(1)))
+                        print("  \(f.kind)\(f.count > 1 ? " ×\(f.count)" : "")  \(ms) ms  \(f.text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(160))\(f.caller.map { "  [\($0)]" } ?? "")")
+                    }
+                }
+                print("\(requests.count) requests checked, \(found) with problems.")
             case "profile":
                 guard let arg1 else { throw CorralError("Usage: corral profile <url>") }
                 let p = try corral.profile(arg1)
@@ -957,6 +984,31 @@ enum CLI {
             ]
             return jsonText(record)
         default: throw CorralError("Use --format raw, text, html, or json.")
+        }
+    }
+
+    /// Follows the query log like tail -f: prints each request that PHP appends, until Ctrl-C.
+    /// The app's Clear can make the file shorter, so a shorter file starts again at the top.
+    static func watchQueries(_ path: String, json: Bool) -> Never {
+        var offset = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0, partial = Data()
+        while true {
+            usleep(300_000)
+            let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0
+            if size < offset { offset = 0; partial = Data() }
+            guard size > offset, let h = FileHandle(forReadingAtPath: path) else { continue }
+            try? h.seek(toOffset: offset)
+            partial += h.readData(ofLength: Int(size - offset))
+            try? h.close()
+            offset = size
+            while let newline = partial.firstIndex(of: UInt8(ascii: "\n")) {
+                let line = partial[partial.startIndex..<newline]
+                partial = Data(partial[partial.index(after: newline)...])
+                guard let r = try? JSONDecoder().decode(QueryRequest.self, from: line) else { continue }
+                let problems = r.findings()
+                let text = json ? String(decoding: line, as: UTF8.self)
+                    : "\(r.method) \(r.url)  \(r.counts)" + (problems.isEmpty ? "" : "  (" + problems.map(\.kind).joined(separator: ", ") + ")")
+                FileHandle.standardOutput.write(Data((text + "\n").utf8))
+            }
         }
     }
 

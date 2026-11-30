@@ -1355,3 +1355,30 @@ import Testing
     // PATH_INFO for every PHP site: /update.php/selection, /index.php/admin
     #expect(block("app").contains("location ~ [^/]\\.php(/|$) {") && block("app").contains("fastcgi_param PATH_INFO $path_info;"))
 }
+
+@Test func queryAnalysis() throws {
+    #expect(QueryRequest.shape("SELECT * FROM wp_2_posts WHERE ID = 12 AND name = 'it''s' AND x IN (1, 2,3)")
+        == "SELECT * FROM wp_2_posts WHERE ID = ? AND name = ? AND x IN (?)") // table names with digits stay
+    #expect(QueryRequest.shape("select * from users where id = ? and id in (?, ?)") == "select * from users where id = ? and id in (?)")
+
+    func q(_ sql: String, _ ms: Double = 1, _ bindings: [String?]? = nil) -> String {
+        let b = bindings.map { ",\"bindings\":" + String(decoding: try! JSONSerialization.data(withJSONObject: $0.map { $0 ?? NSNull() as Any }), as: UTF8.self) } ?? ""
+        return "{\"sql\":\"\(sql)\",\"ms\":\(ms),\"caller\":\"App\\\\Post\"\(b)}"
+    }
+    let loop = (1...6).map { q("select * from comments where post_id = ?", 2, ["\($0)"]) } // Laravel: values in bindings
+    let wp = (1...5).map { q("SELECT meta_value FROM wp_postmeta WHERE post_id = \($0)") } // WordPress: values in the SQL
+    let same = (1...7).map { _ in q("select * from settings") } // one query again and again: duplicate, not N+1
+    let line = "{\"time\":1,\"method\":\"GET\",\"url\":\"shop.test/\",\"status\":200,\"queries\":[\((loop + wp + same + [q("select sleep(1)", 250)]).joined(separator: ","))],"
+        + "\"http\":[{\"method\":\"GET\",\"url\":\"https://api.example.com\",\"status\":200,\"ms\":1500}]}"
+    let r = try #require(Corral.queryRequests(line).first)
+    let found = r.findings()
+    #expect(found.first { $0.kind == "n+1" && $0.text == "select * from comments where post_id = ?" }?.count == 6)
+    #expect(found.first { $0.kind == "n+1" && $0.text.hasPrefix("SELECT meta_value") }?.count == 5)
+    #expect(found.first { $0.kind == "duplicate" }?.text == "select * from settings" && found.filter { $0.kind == "duplicate" }.count == 1)
+    #expect(!found.contains { $0.kind == "n+1" && $0.text == "select * from settings" })
+    #expect(found.first?.kind == "slow http" && found.contains { $0.kind == "slow query" && $0.ms == 250 }) // slowest first
+    #expect(try JSONSerialization.data(withJSONObject: found.map(\.json)).count > 0)
+    let control = ["START TRANSACTION", "COMMIT", "SELECT FOUND_ROWS()", "SELECT FOUND_ROWS()", "set names utf8mb4", "COMMIT", "START TRANSACTION"].map { q($0) }
+    let clean = try #require(Corral.queryRequests("{\"time\":1,\"method\":\"GET\",\"url\":\"a\",\"queries\":[\((control + [q("select 1")]).joined(separator: ","))]}").first)
+    #expect(clean.findings().isEmpty)
+}
