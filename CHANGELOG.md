@@ -8,6 +8,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `corral init` writes the PHP version, HTTPS setting, and MySQL database of a site to its `.corral.json`. On a new clone, `corral link` applies them: it isolates the PHP version, turns HTTPS on or off, and creates the database.
 - Commands that run with Corral's `php` (for example `php artisan migrate`) record their queries for Insights, as `CLI <folder>: <command>`.
 - `corral queries:watch` prints each request as Corral records it. `corral queries:analyze` shows N+1 queries, duplicate queries, slow queries, and slow HTTP calls in the newest requests, with the caller to fix. Both have `--json`. The MCP server has a `queries_analyze` tool.
 - Magento 2 and Statamic sites work without `.corral.json`. Magento 2 is served from `pub/`, with the `/static` and `/media` rules of Magento's `nginx.conf.sample`. Statamic serves pages from its full static cache.

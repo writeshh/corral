@@ -126,6 +126,10 @@ struct SiteOverrides: Codable, Equatable {
     var nginx: String?  // extra directives inside the site's server block
     var domains: [String]? // extra host names, for example ["shop.local"]
     var php: [String: String]? // php.ini values for this site only, for example ["memory_limit": "2048M"]
+    // Project values that `corral init` writes and `corral link` applies, so a clone gets the same setup.
+    var phpVersion: String? // isolate this PHP version
+    var secure: Bool?       // serve over HTTPS
+    var database: String?   // create this MySQL database
 }
 
 struct Site: Identifiable, Equatable {

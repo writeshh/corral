@@ -16,7 +16,7 @@ enum CLI {
       start | stop | restart       nginx, dnsmasq, php-fpm
       status                       service state
       park [dir] | forget [dir]    serve every subfolder of dir as <folder>.<tld>
-      link [name] | unlink [name]  serve the current folder as <name>.<tld>
+      link [name] | unlink [name]  serve the current folder as <name>.<tld>, with the PHP version, HTTPS, and database of its .corral.json
       proxy <name> <url>           serve a dev server as <name>.<tld>, for example
                                    corral proxy shop http://shop.localhost:1355
       unproxy <name>               remove a proxy site
@@ -24,6 +24,8 @@ enum CLI {
                                    run a dev server and serve it at https://<folder>.<tld> until it stops,
                                    for example corral run npm run dev. Corral picks a free port and sets PORT.
                                    Use --port for servers that ignore PORT, such as Vite.
+      init                         write the PHP version, HTTPS, and database of the site in the current folder to
+                                   its .corral.json. Commit the file. On a clone, `corral link` applies it.
       sites                        list sites
       parked | links | proxies     list the parked folders, the linked folders, or the proxy sites
       which [folder]               the site that serves a folder (the current folder by default), with its document root
@@ -254,8 +256,25 @@ enum CLI {
             case "link":
                 let name = Corral.slug(arg1 ?? (cwd as NSString).lastPathComponent)
                 corral.config.links[name] = cwd
+                // The project values of .corral.json (see `init`): PHP version, HTTPS, database.
+                let project = Site(name: name, path: cwd).overrides
+                if let v = project.phpVersion {
+                    if corral.phpVersions()[v] != nil { corral.config.isolated[name] = v }
+                    else { print("PHP \(v) is not installed. Run: corral php:install \(v)") }
+                }
                 try corral.apply()
-                print("http://\(name).\(corral.config.tld) -> \(cwd)")
+                let site = try corral.site(named: name)
+                if let secure = project.secure, secure != corral.isSecured(site) { try corral.setSecure(site, secure) }
+                print("\(corral.url(site).absoluteString) -> \(cwd)")
+                if let db = project.database {
+                    do { try runLive(database(corral.phpCommand(for: site), "create", db)) } catch { print("Create the database later with: corral db:create \(db)") }
+                }
+            case "init":
+                guard let site = corral.site(containing: cwd) else { throw CorralError("No site for \(cwd). Park its parent or run `corral link`.") }
+                let text = try projectFile(corral, site)
+                try text.write(toFile: site.path + "/.corral.json", atomically: true, encoding: .utf8)
+                print("Wrote \(site.path)/.corral.json. On a new clone, `corral link` applies it.")
+                print(text, terminator: "")
             case "unlink":
                 let site = try corral.site(named: arg1)
                 corral.config.links[site.name] = nil
@@ -762,12 +781,31 @@ enum CLI {
 
     /// The database of a site: DB_DATABASE in .env, DB_NAME in wp-config.php, or the name that laravel:setup or wp:setup gives it.
     static func siteDatabase(_ site: Site) -> String {
+        configuredDatabase(site) ?? dbName(Corral.wordPressContent(site.path) == nil ? "" : "wp_", site.name)
+    }
+
+    /// DB_DATABASE in .env or DB_NAME in wp-config.php, if the site has one.
+    static func configuredDatabase(_ site: Site) -> String? {
         let read = { try? String(contentsOfFile: site.path + "/" + $0, encoding: .utf8) }
         let patterns = [(".env", #"(?m)^DB_DATABASE=["']?([^"'\s#]+)"#), ("wp-config.php", #"define\(\s*['"]DB_NAME['"]\s*,\s*['"]([^'"]+)['"]"#)]
         for (file, pattern) in patterns {
             if let text = read(file), let m = text.firstMatch(of: try! Regex<(Substring, Substring)>(pattern)) { return String(m.1) }
         }
-        return dbName(Corral.wordPressContent(site.path) == nil ? "" : "wp_", site.name)
+        return nil
+    }
+
+    /// The .corral.json of `corral init`: the file as it is, plus the site's PHP version, HTTPS, and MySQL database.
+    /// Other keys stay. A SQLite path in DB_DATABASE is not a MySQL database, so it is left out.
+    static func projectFile(_ corral: Corral, _ site: Site) throws -> String {
+        if let error = site.overridesError { throw CorralError("Invalid \(site.path)/.corral.json: \(error)") }
+        let data = FileManager.default.contents(atPath: site.path + "/.corral.json") ?? Data("{}".utf8)
+        var json = (try JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        if let v = corral.php(for: site, corral.phpVersions()) { json["phpVersion"] = v }
+        json["secure"] = corral.isSecured(site)
+        // A clone has no .env yet: then the value in the file stays.
+        if let db = configuredDatabase(site), db.wholeMatch(of: /[A-Za-z0-9_$-]+/) != nil { json["database"] = db }
+        let out = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return String(decoding: out, as: UTF8.self) + "\n"
     }
 
     /// The database that a db command acts on: the one named, else the database of the site in the current folder.

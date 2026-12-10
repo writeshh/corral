@@ -1394,3 +1394,42 @@ import Testing
     let clean = try #require(Corral.queryRequests("{\"time\":1,\"method\":\"GET\",\"url\":\"a\",\"queries\":[\((control + [q("select 1")]).joined(separator: ","))]}").first)
     #expect(clean.findings().isEmpty)
 }
+
+@Test func projectFile() throws {
+    let fm = FileManager.default
+    let tmp = fm.temporaryDirectory.appendingPathComponent("corral-test-\(UUID().uuidString)").path
+    defer { try? fm.removeItem(atPath: tmp) }
+    let c = Corral(home: tmp + "/home")
+    try c.mkdirs(c.phpDir + "/8.4")
+    for bin in ["php", "php-fpm"] {
+        fm.createFile(atPath: "\(c.phpDir)/8.4/\(bin)", contents: Data("#!/bin/sh\n".utf8))
+        chmod("\(c.phpDir)/8.4/\(bin)", 0o755)
+    }
+    let dir = tmp + "/shop"
+    try c.mkdirs(dir)
+    try #"{"root": "dist", "mine": 1}"#.write(toFile: dir + "/.corral.json", atomically: true, encoding: .utf8)
+    try "APP_NAME=Shop\nDB_DATABASE=shop_db\n".write(toFile: dir + "/.env", atomically: true, encoding: .utf8)
+    let text = try CLI.projectFile(c, Site(name: "shop", path: dir))
+    #expect(text == """
+    {
+      "database" : "shop_db",
+      "mine" : 1,
+      "phpVersion" : "8.4",
+      "root" : "dist",
+      "secure" : false
+    }
+
+    """)
+    // What `link` reads on a clone.
+    try text.write(toFile: dir + "/.corral.json", atomically: true, encoding: .utf8)
+    let project = Site(name: "shop", path: dir).overrides
+    #expect(project.phpVersion == "8.4" && project.secure == false && project.database == "shop_db" && project.root == "dist")
+    // A clone has no .env: the database in the file stays. A SQLite path is not a MySQL database.
+    try fm.removeItem(atPath: dir + "/.env")
+    #expect(try CLI.projectFile(c, Site(name: "shop", path: dir)).contains(#""database" : "shop_db""#))
+    try "DB_DATABASE=database/database.sqlite\n".write(toFile: dir + "/.env", atomically: true, encoding: .utf8)
+    #expect(try CLI.projectFile(c, Site(name: "shop", path: dir)).contains(#""database" : "shop_db""#))
+    // An invalid file is an error, not a new file.
+    try "{".write(toFile: dir + "/.corral.json", atomically: true, encoding: .utf8)
+    #expect(throws: CorralError.self) { try CLI.projectFile(c, Site(name: "shop", path: dir)) }
+}

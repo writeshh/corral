@@ -75,7 +75,8 @@ Each subfolder of `~/Corral` becomes a site.
 |---|---|
 | `corral park [dir]` | Serve each subfolder of `dir` as `<folder>.test`. |
 | `corral forget [dir]` | Stop serving the subfolders of `dir`. |
-| `corral link [name]` | Serve the current folder as `<name>.test`. |
+| `corral link [name]` | Serve the current folder as `<name>.test`. It applies the PHP version, HTTPS, and database of the folder's `.corral.json`. See [Site settings](#site-settings). |
+| `corral init` | Write the PHP version, HTTPS setting, and MySQL database of the site in the current folder to its `.corral.json`. |
 | `corral unlink [name]` | Remove a linked site. |
 | `corral proxy <name> <url>` | Serve a development server as `<name>.test`. |
 | `corral unproxy <name>` | Remove a proxy site. |
@@ -556,9 +557,20 @@ To change the settings of one site, add a `.corral.json` file to the site folder
 | `nginx` | Extra nginx directives for the server block of the site |
 | `domains` | More names for the site. Run `corral install` after you add a new TLD. |
 | `php` | `php.ini` values for this site only. The site gets its own small PHP-FPM pool. |
+| `phpVersion` | The PHP version for the site. `corral link` isolates it. |
+| `secure` | `true` serves the site over HTTPS. `corral link` applies it. |
+| `database` | A MySQL database. `corral link` creates it if it does not exist. |
 
 Run `corral restart` after a change.
 If the file is not valid JSON, `corral start` shows an error.
+
+To give the team the same setup, run `corral init` in the site folder and commit `.corral.json`. The command keeps the other keys and adds `phpVersion`, `secure`, and `database`. The database comes from `DB_DATABASE` in `.env` or `DB_NAME` in `wp-config.php`. A SQLite file is not included. On a new clone, run `corral link`:
+
+1. If the PHP version is installed, Corral isolates it for the site. If it is not installed, Corral shows the `php:install` command.
+2. Corral turns HTTPS on or off as `secure` says.
+3. Corral creates the database on the local MySQL server (127.0.0.1, user `root`).
+
+The menu bar app does not apply these values. A site in a parked folder gets them when you run `corral link` in its folder.
 
 ## Configuration
 
