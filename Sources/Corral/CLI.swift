@@ -1056,6 +1056,7 @@ enum CLI {
 
     /// Runs a command in the current folder with the terminal attached, so the user sees its output.
     static func runLive(_ argv: [String]) throws {
+        fflush(stdout) // print() buffers: without this, the child's output comes before the text printed earlier
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         p.arguments = argv
