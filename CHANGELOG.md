@@ -8,6 +8,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Dev servers for PHP sites: the `dev` command of `.corral.json` (for example `npm run dev`) runs in the background. It starts manually (`corral dev`), with Corral, or on the first request to the site, and then stops after 30 minutes without requests. The choice applies to all sites, or to one site. Commands: `dev`, `dev:stop`, `dev:list`, `dev:when`.
 - `corral init` writes the PHP version, HTTPS setting, and MySQL database of a site to its `.corral.json`. On a new clone, `corral link` applies them: it isolates the PHP version, turns HTTPS on or off, and creates the database.
 - Commands that run with Corral's `php` (for example `php artisan migrate`) record their queries for Insights, as `CLI <folder>: <command>`.
 - `corral queries:watch` prints each request as Corral records it. `corral queries:analyze` shows N+1 queries, duplicate queries, slow queries, and slow HTTP calls in the newest requests, with the caller to fix. Both have `--json`. The MCP server has a `queries_analyze` tool.

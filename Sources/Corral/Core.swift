@@ -16,6 +16,8 @@ struct Config: Codable, Equatable {
     var wordpress = WordPressDefaults()  // the values that `corral wp:setup` and "Set Up WordPress" use
     var mail = false                     // catch mail on 127.0.0.1:2525 while the app runs
     var xdebug = XdebugSettings()        // second PHP-FPM pool with Xdebug, for requests that ask for a debug session
+    var devStart = DevStart.manual       // when the dev command of a site starts. See DevServers.swift.
+    var devStartSites: [String: DevStart] = [:] // site name -> its own choice
 
     init() {}
 
@@ -38,6 +40,9 @@ struct Config: Codable, Equatable {
         queries = try c.decodeIfPresent(Bool.self, forKey: .queries) ?? d.queries
         wordpress = try c.decodeIfPresent(WordPressDefaults.self, forKey: .wordpress) ?? d.wordpress
         mail = try c.decodeIfPresent(Bool.self, forKey: .mail) ?? d.mail
+        // An unknown value (a typo in config.json) keeps the default, so the rest of the file still loads.
+        devStart = (try? c.decodeIfPresent(DevStart.self, forKey: .devStart)) ?? d.devStart
+        devStartSites = (try? c.decodeIfPresent([String: DevStart].self, forKey: .devStartSites)) ?? d.devStartSites
         xdebug = try c.decodeIfPresent(XdebugSettings.self, forKey: .xdebug) ?? d.xdebug
     }
 }
@@ -130,6 +135,7 @@ struct SiteOverrides: Codable, Equatable {
     var phpVersion: String? // isolate this PHP version
     var secure: Bool?       // serve over HTTPS
     var database: String?   // create this MySQL database
+    var dev: String?        // the dev server command, for example "npm run dev". See DevServers.swift.
 }
 
 struct Site: Identifiable, Equatable {
@@ -685,6 +691,7 @@ final class Corral: @unchecked Sendable {
             default_type application/octet-stream;
             port_in_redirect off; # pf maps 80/443 to the high ports, so nginx must not leak them in redirects
             access_log off;
+            log_format corral_visit '$msec'; # one short line for each request of a site whose dev server starts on a visit
             sendfile on;
             client_max_body_size 512M;
             client_body_temp_path "\(run)/tmp/body";
@@ -810,6 +817,7 @@ final class Corral: @unchecked Sendable {
         \(site.isWordPress ? Self.wordPressRules : "")
         \(site.isMagento ? Self.magentoRules : "")
                 \(site.overrides.nginx ?? "")
+                \(watchesVisits(site) ? "access_log \"\(devVisits(site.name))\" corral_visit;" : "")
                 location / { try_files \(site.isStatamic ? "/static${uri}_$args.html " : "")$uri $uri/ /index.php?$query_string; }
                 location ~ /\\.(?!well-known) { deny all; }
                 # Also /update.php/selection (Drupal) and /index.php/admin (Craft, Joomla, Magento): the rest is PATH_INFO.
@@ -916,7 +924,7 @@ final class Corral: @unchecked Sendable {
     /// Returns the PHP versions whose FPM configuration changed. A running php-fpm of those reloads.
     @discardableResult
     func writeConfigs() throws -> Set<String> {
-        for d in [conf, logs, certs, run + "/tmp", profilesDir] { try mkdirs(d) }
+        for d in [conf, logs, certs, run + "/tmp", profilesDir, devDir] { try mkdirs(d) }
         let installed = phpVersions()
         let sites = sites()
         if let bad = sites.first(where: { $0.overridesError != nil }) {
@@ -1120,6 +1128,7 @@ final class Corral: @unchecked Sendable {
             try sh(nginx, nginxArgs)
         }
         FileManager.default.createFile(atPath: run + "/autostart", contents: nil)
+        startDevWithCorral(sites())
     }
 
     /// Workers of a php-fpm master that died keep its sockets open. A new php-fpm then fails with
@@ -1149,7 +1158,9 @@ final class Corral: @unchecked Sendable {
         """
     }
 
-    func stop() {
+    /// A restart passes `devServers: false`, so the dev servers keep running.
+    func stop(devServers: Bool = true) {
+        if devServers { stopAllDev() }
         try? FileManager.default.removeItem(atPath: run + "/autostart")
         let pids = ((try? FileManager.default.contentsOfDirectory(atPath: run)) ?? []).filter { $0.hasSuffix(".pid") }
         for f in pids { if let pid = readPid(run + "/" + f) { kill(pid, SIGTERM) } }

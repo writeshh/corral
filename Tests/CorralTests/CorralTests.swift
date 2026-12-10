@@ -1434,6 +1434,60 @@ import Testing
     #expect(throws: CorralError.self) { try CLI.projectFile(c, Site(name: "shop", path: dir)) }
 }
 
+@Test func devServers() throws {
+    let fm = FileManager.default
+    let tmp = fm.temporaryDirectory.appendingPathComponent("corral-test-\(UUID().uuidString)").path
+    let c = Corral(home: tmp + "/home")
+    defer { c.stopAllDev(); try? fm.removeItem(atPath: tmp) }
+    try c.mkdirs(tmp + "/sites/shop")
+    try c.mkdirs(tmp + "/sites/blog")
+    try #"{"dev": "echo started; sleep 60"}"#.write(toFile: tmp + "/sites/shop/.corral.json", atomically: true, encoding: .utf8)
+    c.config.parked = [tmp + "/sites"]
+    let shop = try c.site(named: "shop"), blog = try c.site(named: "blog")
+
+    // The mode: global, or the site's own. An unknown value in config.json keeps the default.
+    #expect(c.devStart(shop) == .manual && !c.watchesVisits(shop))
+    c.config.devStart = .visit
+    #expect(c.watchesVisits(shop) && !c.watchesVisits(blog)) // blog has no dev command
+    c.config.devStartSites["shop"] = .corral
+    #expect(c.devStart(shop) == .corral)
+    let config = try JSONDecoder().decode(Config.self, from: Data(#"{"devStart": "sometimes", "devStartSites": {"shop": "visit"}}"#.utf8))
+    #expect(config.devStart == .manual && config.devStartSites == ["shop": .visit])
+
+    // nginx logs the requests of a site in visit mode only.
+    c.config.devStartSites = [:]
+    let conf = c.nginxConf(sites: c.sites(), installed: [:])
+    #expect(conf.contains("access_log \"\(c.devVisits("shop"))\" corral_visit;") && !conf.contains(c.devVisits("blog")))
+
+    #expect(throws: CorralError.self) { try c.startDev(blog) }
+    try c.startDev(shop)
+    #expect(c.isDevRunning("shop"))
+    // The output goes to the log. The login shell takes a moment to start.
+    let output = { (try? String(contentsOfFile: c.devLog("shop"), encoding: .utf8)) ?? "" }
+    for _ in 0..<50 where !output().contains("started") { usleep(100_000) }
+    #expect(output().contains("started"))
+    try c.startDev(shop) // runs once
+    #expect(try String(contentsOfFile: c.devPid("shop"), encoding: .utf8).split(separator: "\n").count == 1)
+    // A manual start counts as a visit: the idle time starts now.
+    #expect(!c.devTick() && c.isDevRunning("shop"))
+    // A request: the file empties, the server runs on.
+    try "1.0\n".write(toFile: c.devVisits("shop"), atomically: false, encoding: .utf8)
+    c.devTick()
+    let size = try fm.attributesOfItem(atPath: c.devVisits("shop"))[.size] as? Int
+    #expect(c.isDevRunning("shop") && size == 0)
+    // No request for longer than devIdle: it stops.
+    #expect(c.devTick(now: Date().addingTimeInterval(Corral.devIdle + 60)))
+    #expect(!c.isDevRunning("shop") && !fm.fileExists(atPath: c.devPid("shop")))
+    // A request starts it again.
+    try "2.0\n".write(toFile: c.devVisits("shop"), atomically: false, encoding: .utf8)
+    #expect(c.devTick() && c.isDevRunning("shop"))
+    // stop() stops it, a restart does not.
+    c.stop(devServers: false)
+    #expect(c.isDevRunning("shop"))
+    c.stop()
+    #expect(!c.isDevRunning("shop"))
+}
+
 @Test func siteThroughSymlink() throws {
     let fm = FileManager.default
     let tmp = fm.temporaryDirectory.appendingPathComponent("corral-test-\(UUID().uuidString)").path

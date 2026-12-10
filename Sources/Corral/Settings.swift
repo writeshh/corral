@@ -423,7 +423,7 @@ struct GeneralTab: View {
             }
             Card {
                 SettingRow("Services") {
-                    Button("Restart") { model.run("Restarting") { c in c.stop(); try c.start() } }.disabled(!model.running)
+                    Button("Restart") { model.run("Restarting") { c in c.stop(devServers: false); try c.start() } }.disabled(!model.running)
                 }
                 SettingRow("Config folder") {
                     Button("Show in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: model.snap.home)) }
@@ -826,6 +826,16 @@ struct SitesTab: View {
                     }
                 }
                 SettingRow("Serve one project folder") { Button("Link Folder…", action: model.link) }
+            }
+            Card {
+                PickerRow("Start dev servers", selection: Binding(
+                    get: { model.snap.devStart.rawValue },
+                    set: { v in model.run("Saving") { c in c.config.devStart = DevStart(rawValue: v) ?? .manual; try c.apply() } }
+                ), options: DevStart.allCases.map { ($0.rawValue, $0.title) })
+            } header: {
+                Text("Dev servers")
+            } footer: {
+                Footer("A site's dev server is the \"dev\" command in its .corral.json, for example \"npm run dev\". On First Visit stops it after 30 minutes without requests, and works while this app runs. A site can have its own choice in its menu.")
             }
             Card("Proxies") {
                 ForEach(model.snap.proxies, id: \.name) { proxy in

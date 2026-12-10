@@ -81,6 +81,9 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral proxy <name> <url>` | Serve a development server as `<name>.test`. |
 | `corral unproxy <name>` | Remove a proxy site. |
 | `corral run [--name n] [--port p] <command>` | Run a development server and serve it at `https://<folder>.test` while it runs. |
+| `corral dev [site]`, `corral dev:stop [site]` | Start or stop the `dev` command of a PHP site in the background. See [Dev servers of PHP sites](#dev-servers-of-php-sites). |
+| `corral dev:list` | List the sites with a `dev` command, when the command starts, and if it runs. |
+| `corral dev:when <corral\|visit\|manual> [site]` | Choose when `dev` commands start, for all sites or for one site. `corral dev:when default <site>` removes the choice of a site. |
 | `corral sites` | List all sites with their URL, PHP version, and document root. Also lists portless apps. |
 | `corral parked`, `corral links`, `corral proxies` | List the parked folders, the linked folders, or the proxy sites. |
 | `corral which [folder]` | Show the site that serves a folder (the current folder by default), with its document root. |
@@ -518,6 +521,32 @@ corral run npm run dev
 - If the `corral run` process is killed (`kill -9`), it cannot remove its proxy. The menu bar app removes it within 15 seconds, and `corral start` removes it too.
 - Next.js 15.2 and later allow hot reload only from `localhost` origins. For the `/_next` paths of a proxy site, Corral sends a `localhost` origin when the page comes from the site itself. You do not need `allowedDevOrigins`.
 
+### Dev servers of PHP sites
+
+A PHP site can need a second process, for example Vite for a Laravel site.
+Put the command in the `dev` key of the site's `.corral.json`:
+
+```json
+{ "dev": "npm run dev" }
+```
+
+Corral runs the command in the site folder, in the background, through a login shell. Corral's `bin/` folder comes first in `PATH`. The output goes to `logs/dev-<site>.log`.
+
+Choose when the command starts. The choice applies to all sites, and a site can have its own choice:
+
+| Choice | `corral dev:when` | When the command starts and stops |
+|---|---|---|
+| Manually (the default) | `manual` | `corral dev`, or Start Dev Server in the site menu. `corral dev:stop` or Stop Dev Server stops it. |
+| With Corral | `corral` | With the services. It also starts on each change while Corral runs. |
+| On First Visit | `visit` | On the first request to the site. It stops after 30 minutes without requests. |
+
+- `corral stop` stops all dev servers. A restart does not stop them.
+- On First Visit needs the menu bar app. The app checks for requests every 3 seconds. Without the app, the command does not start or stop on its own.
+- On First Visit counts requests to the site through nginx. Hot reload goes straight to the dev server and does not count. Reload the page if the dev server stopped while you edited.
+- The first page can load before the dev server is ready. Then reload the page.
+- The login shell reads `~/.zprofile`, not `~/.zshrc`. If `npm` comes from nvm in `~/.zshrc`, the app cannot find it. Put the nvm lines in `~/.zprofile` too.
+- Settings > Sites has the global choice. The site menu has the site's choice, Start Dev Server or Stop Dev Server, and Show Dev Server Output.
+
 [portless](https://github.com/vercel-labs/portless) gives each app a name such as `shop.localhost`.
 If Laravel Herd uses ports 80 and 443, portless must use a different port, for example 1355.
 Corral can serve the same app without a port:
@@ -557,6 +586,7 @@ To change the settings of one site, add a `.corral.json` file to the site folder
 | `nginx` | Extra nginx directives for the server block of the site |
 | `domains` | More names for the site. Run `corral install` after you add a new TLD. |
 | `php` | `php.ini` values for this site only. The site gets its own small PHP-FPM pool. |
+| `dev` | A command that runs next to the site, for example `npm run dev` for Vite. See [Dev servers of PHP sites](#dev-servers-of-php-sites). |
 | `phpVersion` | The PHP version for the site. `corral link` isolates it. |
 | `secure` | `true` serves the site over HTTPS. `corral link` applies it. |
 | `database` | A MySQL database. `corral link` creates it if it does not exist. |

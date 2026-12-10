@@ -75,6 +75,9 @@ struct Snapshot: Sendable {
         let isolated: String?
         let kind: Kind
         let version: String? // of the framework, for example WordPress 6.8.1
+        var devRunning = false
+        var devStart = DevStart.manual
+        var devOwn = false   // the site has its own devStart choice
         var id: String { site.name }
     }
 
@@ -103,6 +106,7 @@ struct Snapshot: Sendable {
     var wordpress = WordPressDefaults()
     var mail = false
     var xdebug = XdebugSettings()
+    var devStart = DevStart.manual
     var xdebugBuilds: [String] = []        // PHP versions in use whose build has Xdebug
     var noXdebug: Set<String> = []         // installed PHP versions whose build is older than Xdebug
     var portless: [PortlessApp] = []
@@ -120,8 +124,10 @@ struct Snapshot: Sendable {
             let kind = Kind(s)
             return Row(site: s, host: c.host(s), url: c.url(s),
                        detail: s.proxy == nil ? shortPath : "Proxy to \(s.path)",
-                       php: version, secured: c.isSecured(s), isolated: c.config.isolated[s.name], kind: kind, version: kind.version(at: s.path))
+                       php: version, secured: c.isSecured(s), isolated: c.config.isolated[s.name], kind: kind, version: kind.version(at: s.path),
+                       devRunning: s.overrides.dev != nil && c.isDevRunning(s.name), devStart: c.devStart(s), devOwn: c.config.devStartSites[s.name] != nil)
         }
+        devStart = c.config.devStart
         services = c.status().map { (name: $0.0, up: $0.1) }
         versions = Corral.sortVersions(php.keys)
         globalPHP = c.globalPHP(php)
@@ -197,6 +203,17 @@ final class Model: ObservableObject {
     private var watchdog: Timer?
     private var editorTimer: Timer?
     private var updateTimer: Timer?
+    private var devTimer: Timer?
+
+    func devTick() {
+        guard running, snap.rows.contains(where: { $0.devStart == .visit && $0.site.overrides.dev != nil }) else { return }
+        let corral = corral
+        onQueue {
+            guard corral.devTick() else { return }
+            let snap = Snapshot(corral)
+            Task { @MainActor in self.snap = snap }
+        }
+    }
 
     init(corral: Corral = Corral()) {
         self.corral = corral
@@ -214,6 +231,10 @@ final class Model: ObservableObject {
         // Short, so "start listening" in the editor works for the next page load. lsof costs a few ms.
         editorTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.detectEditor() }
+        }
+        // Dev servers that start on a visit: a short interval, so the first request starts the command soon.
+        devTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.devTick() }
         }
         checkForUpdate()
         updateTimer = Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { [weak self] _ in
@@ -518,7 +539,7 @@ extension Model {
     /// Each service with its state, for the tooltip of the status line.
     var serviceList: String { snap.services.map { "\($0.name): \($0.up ? "running" : "stopped")" }.joined(separator: "\n") }
 
-    func restartServices() { run("Restarting") { c in c.stop(); try c.start() } }
+    func restartServices() { run("Restarting") { c in c.stop(devServers: false); try c.start() } }
 
     func showConfigFolder() { NSWorkspace.shared.open(URL(fileURLWithPath: snap.home)) }
 }
@@ -1106,6 +1127,20 @@ struct SiteActions: View {
                 }
             }
         }
+        if site.proxy == nil && site.overrides.dev != nil {
+            if row.devRunning {
+                Button("Stop Dev Server", systemImage: "stop.circle") { model.run("Stopping the dev server") { $0.stopDev(site.name) } }
+            } else {
+                Button("Start Dev Server", systemImage: "play.circle") { model.run("Starting \(site.overrides.dev!)") { try $0.startDev(site) } }
+            }
+            Button("Show Dev Server Output", systemImage: "doc.text") {
+                model.run("Opening the output") { c in
+                    let log = c.devLog(site.name)
+                    if !FileManager.default.fileExists(atPath: log) { FileManager.default.createFile(atPath: log, contents: nil) }
+                    Task { @MainActor in NSWorkspace.shared.open(URL(fileURLWithPath: log)) }
+                }
+            }
+        }
         if site.proxy == nil {
             Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: site.path)]) }
         }
@@ -1130,6 +1165,15 @@ struct SiteSettings: View {
             )) {
                 Text("Global (\(model.snap.globalPHP ?? "none"))").tag("")
                 ForEach(model.snap.versions, id: \.self) { Text("PHP \($0)").tag($0) }
+            }
+        }
+        if site.proxy == nil && site.overrides.dev != nil {
+            Picker("Start Dev Server", selection: Binding(
+                get: { row.devOwn ? row.devStart.rawValue : "" },
+                set: { v in model.run("Saving") { c in c.config.devStartSites[site.name] = DevStart(rawValue: v); try c.apply() } }
+            )) {
+                Text("Default (\(model.snap.devStart.title))").tag("")
+                ForEach(DevStart.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
             }
         }
     }

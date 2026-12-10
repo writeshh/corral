@@ -26,6 +26,12 @@ enum CLI {
                                    Use --port for servers that ignore PORT, such as Vite.
       init                         write the PHP version, HTTPS, and database of the site in the current folder to
                                    its .corral.json. Commit the file. On a clone, `corral link` applies it.
+      dev [site] | dev:stop [site] start or stop the "dev" command of a site's .corral.json in the background
+      dev:list                     list the sites with a dev command, when it starts, and if it runs
+      dev:when <corral|visit|manual> [site]
+                                   when dev commands start: with Corral, on the first request (then stop after
+                                   30 minutes without requests, while the menu bar app runs), or manually.
+                                   Without a site: for all sites. corral dev:when default <site> removes a site's choice.
       sites                        list sites
       parked | links | proxies     list the parked folders, the linked folders, or the proxy sites
       which [folder]               the site that serves a folder (the current folder by default), with its document root
@@ -172,7 +178,7 @@ enum CLI {
                 if try corral.removeFromPath() { print("Removed Corral's PATH line from ~/.zshrc.") }
                 print("System changes removed. Config left in \(corral.home).")
             case "start", "restart":
-                if args[0] == "restart" { corral.stop() }
+                if args[0] == "restart" { corral.stop(devServers: false) }
                 try corral.start()
                 fallthrough
             case "status":
@@ -269,6 +275,31 @@ enum CLI {
                 if let db = project.database {
                     do { try runLive(database(corral.phpCommand(for: site), "create", db)) } catch { print("Create the database later with: corral db:create \(db)") }
                 }
+            case "dev":
+                let site = try siteArgument(corral, arg1, cwd)
+                try corral.startDev(site)
+                print("\(site.name): \(site.overrides.dev ?? "") runs in the background. Output: \(corral.devLog(site.name))")
+            case "dev:stop":
+                let site = try siteArgument(corral, arg1, cwd)
+                guard corral.isDevRunning(site.name) else { print("The dev server of \(site.name) does not run."); break }
+                corral.stopDev(site.name)
+            case "dev:list":
+                for site in corral.sites() where site.proxy == nil && site.overrides.dev != nil {
+                    let own = corral.config.devStartSites[site.name] == nil ? "" : " (this site)"
+                    print("\(corral.isDevRunning(site.name) ? "●" : "○") \(site.name)\t\(corral.devStart(site).rawValue)\(own)\t\(site.overrides.dev!)")
+                }
+            case "dev:when":
+                let modes = DevStart.allCases.map(\.rawValue)
+                guard let word = arg1, let mode = DevStart(rawValue: word) ?? (word == "default" && arg2 != nil ? .manual : nil) else {
+                    throw CorralError("Usage: corral dev:when <\(modes.joined(separator: "|"))> [site], or corral dev:when default <site>")
+                }
+                if let arg2 {
+                    let site = try corral.site(named: arg2)
+                    corral.config.devStartSites[site.name] = word == "default" ? nil : mode
+                } else {
+                    corral.config.devStart = mode
+                }
+                try corral.apply()
             case "init":
                 guard let site = corral.site(containing: cwd) else { throw CorralError("No site for \(cwd). Park its parent or run `corral link`.") }
                 let text = try projectFile(corral, site)
@@ -792,6 +823,13 @@ enum CLI {
             if let text = read(file), let m = text.firstMatch(of: try! Regex<(Substring, Substring)>(pattern)) { return String(m.1) }
         }
         return nil
+    }
+
+    /// The site named, else the site of the current folder (also from a subfolder).
+    static func siteArgument(_ corral: Corral, _ name: String?, _ cwd: String) throws -> Site {
+        if let name { return try corral.site(named: name) }
+        guard let site = corral.site(containing: cwd) else { throw CorralError("No site for \(cwd). Name one, or run the command in a site folder.") }
+        return site
     }
 
     /// The .corral.json of `corral init`: the file as it is, plus the site's PHP version, HTTPS, and MySQL database.
