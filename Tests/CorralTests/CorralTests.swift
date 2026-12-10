@@ -1433,3 +1433,18 @@ import Testing
     try "{".write(toFile: dir + "/.corral.json", atomically: true, encoding: .utf8)
     #expect(throws: CorralError.self) { try CLI.projectFile(c, Site(name: "shop", path: dir)) }
 }
+
+@Test func siteThroughSymlink() throws {
+    let fm = FileManager.default
+    let tmp = fm.temporaryDirectory.appendingPathComponent("corral-test-\(UUID().uuidString)").path
+    defer { try? fm.removeItem(atPath: tmp) }
+    let c = Corral(home: tmp + "/home")
+    try c.mkdirs(tmp + "/real/shop/app")
+    try fm.createSymbolicLink(atPath: tmp + "/link", withDestinationPath: tmp + "/real")
+    // Parked through the link, asked with the real path (what getcwd gives), and the other way.
+    c.config.parked = [tmp + "/link"]
+    #expect(c.site(containing: tmp + "/real/shop/app")?.name == "shop")
+    c.config.parked = [tmp + "/real"]
+    #expect(c.site(containing: tmp + "/link/shop")?.name == "shop")
+    #expect(c.site(containing: tmp + "/real/shopping") == nil)
+}

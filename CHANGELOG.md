@@ -29,6 +29,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- In a folder that Corral serves through a symlink, `which`, `init`, `site:env`, and the `db` commands found no site. They now compare the real paths.
 - PHP URLs with a path after the script, such as `/update.php/selection` in Drupal or `/index.php/admin` in Craft and Joomla, gave 404 or the front page. They now run that script and set `PATH_INFO`.
 
 ## [0.11.1] - 2026-11-26

@@ -298,8 +298,11 @@ final class Corral: @unchecked Sendable {
     }
 
     /// The site whose folder holds `dir`, also from a subfolder. The deepest site wins.
+    /// Both paths without symlinks: the current folder is the real path (/private/var/…), a parked folder maybe not (/var/…).
     func site(containing dir: String) -> Site? {
-        sites().filter { $0.proxy == nil && (dir == $0.path || dir.hasPrefix($0.path + "/")) }.max { $0.path.count < $1.path.count }
+        let real = { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+        let dir = real(dir)
+        return sites().filter { s in s.proxy == nil && { dir == $0 || dir.hasPrefix($0 + "/") }(real(s.path)) }.max { $0.path.count < $1.path.count }
     }
 
     func site(named name: String?) throws -> Site {
