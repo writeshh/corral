@@ -276,7 +276,8 @@ struct FieldRow: View {
 
     var body: some View {
         SettingRow(title, help: help) {
-            TextField(title, text: $text, prompt: prompt.map { Text(verbatim: $0).foregroundStyle(Color.inkFaint) }) // verbatim: a URL must not become a link.labelsHidden().designField().frame(width: 200)
+            TextField(title, text: $text, prompt: prompt.map { Text(verbatim: $0).foregroundStyle(Color.inkFaint) }) // verbatim: a URL must not become a link
+                .labelsHidden().designField().frame(width: 200)
         }
     }
 }
