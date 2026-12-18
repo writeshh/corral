@@ -673,11 +673,12 @@ struct CorralApp: App {
 /// The search field's own bezel and buttons are off: SearchField draws the icon, the clear button and the background.
 struct FilterField: NSViewRepresentable {
     @Binding var text: String
+    var prompt = "Filter sites"
     var onSubmit: () -> Void = {}
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
-        field.placeholderString = "Filter sites"
+        field.placeholderString = prompt
         field.isBordered = false
         field.isBezeled = false
         field.drawsBackground = false
@@ -689,6 +690,7 @@ struct FilterField: NSViewRepresentable {
 
     func updateNSView(_ field: NSSearchField, context: Context) {
         if field.stringValue != text { field.stringValue = text }
+        if field.placeholderString != prompt { field.placeholderString = prompt }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text, onSubmit: onSubmit) }

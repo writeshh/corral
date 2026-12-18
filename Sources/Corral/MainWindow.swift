@@ -99,7 +99,7 @@ struct MainView: View {
                 .frame(width: 240)
                 Button(action: model.park) { Label("Park Folder…", systemImage: "folder.badge.plus") }.buttonStyle(CorralButtonStyle())
             }
-            if section == "commands" { SearchField(text: $model.commandFilter).frame(width: 240) }
+            if section == "commands" { SearchField(text: $model.commandFilter, prompt: "Filter commands").frame(width: 240) }
         }
         .padding(.horizontal, 12)
         .frame(height: 44)
@@ -149,12 +149,13 @@ struct SidebarItem: View {
 /// AppKit search field, which password AutoFill skips.
 struct SearchField: View {
     @Binding var text: String
+    var prompt = "Filter sites"
     var onSubmit: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(Color.inkFaint)
-            FilterField(text: $text, onSubmit: onSubmit)
+            FilterField(text: $text, prompt: prompt, onSubmit: onSubmit)
             if text.isEmpty {
                 Text("⌘F").font(.system(size: 11)).foregroundStyle(Color.inkFaint)
                     .padding(.horizontal, 4)
@@ -495,8 +496,9 @@ struct AppCommands: Commands {
             Button("Link Folder…", action: model.link).keyboardShortcut("l", modifiers: [.command, .shift])
         }
         CommandGroup(after: .textEditing) {
-            Button("Filter Sites") {
-                section = "sites"
+            // On the Commands page, ⌘F filters the commands. Elsewhere it goes to Sites and filters the sites.
+            Button(section == "commands" ? "Filter Commands" : "Filter Sites") {
+                if section != "commands" { section = "sites" }
                 // The field exists one pass after the section changes.
                 DispatchQueue.main.async {
                     guard let window = NSApp.keyWindow, let field = window.contentView?.firstSearchField else { return }
