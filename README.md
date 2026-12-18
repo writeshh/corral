@@ -128,7 +128,8 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral coverage <script> [args]` | Run a PHP script with `xdebug.mode=coverage`, for example `corral coverage vendor/bin/pest --coverage`. |
 | `corral share [site] [--with tool]` | Share a site on a public URL through `cloudflared`, `ngrok`, or `expose`. Install one first, for example `brew install cloudflared`, which needs no account. Without `--with`, Corral uses the first of these in PATH. Links that a page builds from `APP_URL` or the WordPress site address still point to `.test`. |
 | `corral db [name]` | Open a database in the app for `mysql://` links, for example TablePlus. Without a name, Corral uses the database of the site in the current folder: `DB_DATABASE` in `.env`, or `DB_NAME` in `wp-config.php`. |
-| `corral db:list` | List the databases on the local MySQL server (127.0.0.1, user `root`, no password). |
+| `corral db:list` | List the databases on the MySQL server of `corral db:config`. |
+| `corral db:config [--host h] [--port p] [--user u] [--password p]` | Set the MySQL server of the `db` commands, `wp:setup`, and `laravel:setup`. The default is `127.0.0.1`, port 3306, user `root`, with no password. Without options, the command shows the settings. Use `--password ''` to remove the password. |
 | `corral db:create [name]` | Create a database. Without a name, Corral uses the database of the site in the current folder. |
 | `corral db:drop [name] [--yes]` | Drop a database. Corral asks first, unless you add `--yes`. |
 | `corral mcp` | Run an MCP server for coding agents. See [MCP server](#mcp-server). |
@@ -334,7 +335,7 @@ Run `corral wp:setup [name]` in a folder that holds a WordPress project, for exa
 The name defaults to the folder name. The command uses Corral's own `wp` (WP-CLI) and `php`. It does not need the `mysql` client.
 
 1. Serve the folder as `<name>.test` over HTTPS.
-2. Create the database `wp_<name>` on the MySQL server at `127.0.0.1`, with Corral's PHP (`mysqli`). The user is `root`, with no password.
+2. Create the database `wp_<name>` on the MySQL server of `corral db:config`, with Corral's PHP (`mysqli`). The default server is `127.0.0.1`, port 3306, user `root`, with no password.
 3. Download WordPress core with `wp core download --skip-content`. Corral skips this step when `wp-load.php` exists.
 4. Create `wp-config.php`. Corral skips this step when the file exists.
 5. Install WordPress with the user `admin` and the password `admin`, in the locale `en_US`. Change these values in Settings > Tools > New WordPress sites, or with `corral wp:defaults`.
@@ -378,7 +379,7 @@ The name defaults to the folder name. The command uses Corral's own `composer` a
 
 1. Serve the folder as `<name>.test` over HTTPS.
 2. Run `composer install` when the `vendor` folder is missing.
-3. Copy `.env.example` to `.env`. Set `APP_URL` to the HTTPS address, and set `DB_*` to a local MySQL database. The database name is the site name, with `_` in place of dots and dashes. The user is `root`, with no password.
+3. Copy `.env.example` to `.env`. Set `APP_URL` to the HTTPS address, and set `DB_*` to a local MySQL database. The database name is the site name, with `_` in place of dots and dashes. The server, port, user, and password come from `corral db:config`.
 4. Run `php artisan key:generate`, create the database, and run `php artisan migrate`. Add `--seed` to seed the database.
 5. Run `npm install` and `npm run build` when `package.json` exists.
 6. Open the site in the browser.
@@ -598,7 +599,7 @@ To give the team the same setup, run `corral init` in the site folder and commit
 
 1. If the PHP version is installed, Corral isolates it for the site. If it is not installed, Corral shows the `php:install` command.
 2. Corral turns HTTPS on or off as `secure` says.
-3. Corral creates the database on the local MySQL server (127.0.0.1, user `root`).
+3. Corral creates the database on the MySQL server of `corral db:config`.
 
 The menu bar app does not apply these values. A site in a parked folder gets them when you run `corral link` in its folder.
 

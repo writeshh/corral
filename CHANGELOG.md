@@ -8,6 +8,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `corral db:config` sets the MySQL host, port, user, and password. The `db` commands, `wp:setup`, `laravel:setup`, the panel's setup actions, and `corral link` (for the database of `.corral.json`) use them. Before, Corral always used `127.0.0.1`, port 3306, user `root`, with no password.
 - Dev servers for PHP sites: the `dev` command of `.corral.json` (for example `npm run dev`) runs in the background. It starts manually (`corral dev`), with Corral, or on the first request to the site, and then stops after 30 minutes without requests. The choice applies to all sites, or to one site. Commands: `dev`, `dev:stop`, `dev:list`, `dev:when`.
 - `corral init` writes the PHP version, HTTPS setting, and MySQL database of a site to its `.corral.json`. On a new clone, `corral link` applies them: it isolates the PHP version, turns HTTPS on or off, and creates the database.
 - Commands that run with Corral's `php` (for example `php artisan migrate`) record their queries for Insights, as `CLI <folder>: <command>`.

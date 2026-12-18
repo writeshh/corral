@@ -14,6 +14,7 @@ struct Config: Codable, Equatable {
     var dumps = false                    // send dump() and dd() output to the Insights window
     var queries = false                  // record the SQL queries of each request for the Insights window
     var wordpress = WordPressDefaults()  // the values that `corral wp:setup` and "Set Up WordPress" use
+    var mysql = MySQLSettings()          // the MySQL server of the db commands and the setups
     var mail = false                     // catch mail on 127.0.0.1:2525 while the app runs
     var xdebug = XdebugSettings()        // second PHP-FPM pool with Xdebug, for requests that ask for a debug session
     var devStart = DevStart.manual       // when the dev command of a site starts. See DevServers.swift.
@@ -39,6 +40,7 @@ struct Config: Codable, Equatable {
         dumps = try c.decodeIfPresent(Bool.self, forKey: .dumps) ?? d.dumps
         queries = try c.decodeIfPresent(Bool.self, forKey: .queries) ?? d.queries
         wordpress = try c.decodeIfPresent(WordPressDefaults.self, forKey: .wordpress) ?? d.wordpress
+        mysql = try c.decodeIfPresent(MySQLSettings.self, forKey: .mysql) ?? d.mysql
         mail = try c.decodeIfPresent(Bool.self, forKey: .mail) ?? d.mail
         // An unknown value (a typo in config.json) keeps the default, so the rest of the file still loads.
         devStart = (try? c.decodeIfPresent(DevStart.self, forKey: .devStart)) ?? d.devStart
@@ -115,6 +117,31 @@ struct WordPressDefaults: Codable, Equatable, Sendable {
         if tablePrefix.wholeMatch(of: /[A-Za-z0-9_]+/) == nil { return "The table prefix can have only letters, digits and _." }
         return nil
     }
+}
+
+/// The MySQL server of the db commands and of wp:setup and laravel:setup. Not every Mac runs MySQL on 3306 as root with no password.
+struct MySQLSettings: Codable, Equatable, Sendable {
+    var host = "127.0.0.1"
+    var port = 3306
+    var user = "root"
+    var password = ""
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = MySQLSettings()
+        host = try c.decodeIfPresent(String.self, forKey: .host) ?? d.host
+        port = try c.decodeIfPresent(Int.self, forKey: .port) ?? d.port
+        user = try c.decodeIfPresent(String.self, forKey: .user) ?? d.user
+        password = try c.decodeIfPresent(String.self, forKey: .password) ?? d.password
+    }
+
+    /// DB_HOST as WordPress and the importer read it: host, or host:port when the port is not 3306.
+    var hostAndPort: String { port == 3306 ? host : "\(host):\(port)" }
+
+    /// The environment of the PHP database script. See `CLI.database`.
+    var env: [String] { ["DB_HOST=\(hostAndPort)", "DB_USER=\(user)", "DB_PASSWORD=\(password)"] }
 }
 
 /// PHP-FPM process settings for one PHP version.

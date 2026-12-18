@@ -658,7 +658,8 @@ import Testing
     try FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
 
     let fresh = CLI.wpSetupSteps(name: "crm.pigment", host: "crm.pigment.test", dir: tmp)
-    #expect(fresh[0] == CLI.createDatabase("wp_crm_pigment") && fresh[0][0] == "php") // mysqli: no mysql client needed
+    #expect(fresh[0] == CLI.createDatabase("wp_crm_pigment") && fresh[0][3] == "php") // mysqli: no mysql client needed
+    #expect(fresh[0].prefix(3) == ["DB_HOST=127.0.0.1", "DB_USER=root", "DB_PASSWORD="])
     #expect(fresh[0].suffix(3) == ["--", "create", "wp_crm_pigment"])
     #expect(fresh.contains(["wp", "core", "download", "--skip-content", "--locale=en_US"]))
     #expect(fresh.contains { $0.starts(with: ["wp", "config", "create", "--dbname=wp_crm_pigment"]) })
@@ -701,6 +702,28 @@ import Testing
     #expect(env.contains("\nDB_CONNECTION=mysql\n") && !env.contains("sqlite"))
     #expect(env.contains("\nDB_DATABASE=shop\n") && env.contains("\nDB_PASSWORD=\n") && !env.contains("# DB_"))
     #expect(CLI.dbName("", "crm.pigment") == "crm_pigment")
+    #expect(env.contains("\nDB_HOST=127.0.0.1\n") && env.contains("\nDB_PORT=3306\n") && env.contains("\nDB_USERNAME=root\n"))
+}
+
+@Test func mysqlSettings() throws {
+    var mysql = MySQLSettings()
+    (mysql.port, mysql.user, mysql.password) = (3307, "dev", "p#ss word")
+    #expect(mysql.hostAndPort == "127.0.0.1:3307")
+    #expect(CLI.createDatabase("shop", mysql).prefix(4) == ["DB_HOST=127.0.0.1:3307", "DB_USER=dev", "DB_PASSWORD=p#ss word", "php"])
+
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("corral-test-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: tmp) }
+    try FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
+    let steps = CLI.wpSetupSteps(name: "shop", host: "shop.test", dir: tmp, mysql: mysql)
+    #expect(steps.contains { $0.contains("--dbhost=127.0.0.1:3307") && $0.contains("--dbuser=dev") && $0.contains("--dbpass=p#ss word") })
+
+    let env = CLI.laravelEnv("APP_URL=x\n", host: "shop.test", db: "shop", mysql: mysql)
+    #expect(env.contains("DB_PORT=3307\n") && env.contains("DB_USERNAME=dev\n") && env.contains(#"DB_PASSWORD="p#ss word""#))
+
+    // A config.json from before the key, or with only the port, keeps the other defaults.
+    let old = try JSONDecoder().decode(Config.self, from: Data(#"{"tld":"test","mysql":{"port":3307}}"#.utf8))
+    #expect(old.mysql.port == 3307 && old.mysql.host == "127.0.0.1" && old.mysql.user == "root" && old.mysql.password == "")
+    #expect(try JSONDecoder().decode(Config.self, from: Data(#"{"tld":"test"}"#.utf8)).mysql == MySQLSettings())
 }
 
 @Test func portlessRoutes() throws {
@@ -1206,7 +1229,7 @@ import Testing
     #expect(try CLI.databaseName(c, nil, tmp + "/shop") == "shop_local")
     #expect(try CLI.databaseName(c, "other", tmp) == "other")
     #expect(throws: CorralError.self) { try CLI.databaseName(c, nil, tmp) }
-    let cmd = CLI.database(["php"], "drop", "a`b")
+    let cmd = CLI.database(["php"], MySQLSettings(), "drop", "a`b")
     #expect(cmd.suffix(3) == ["--", "drop", "a`b"]) // the name is an argument, never part of the code
 }
 

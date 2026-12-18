@@ -30,7 +30,7 @@ extension CLI {
              command: ["mail:latest", "--format=json"], params: [("inbox", "Only this inbox (the site name)", false)]),
         Tool(name: "mail_show", description: "Show one caught message as raw .eml.", command: ["mail:show"], params: [("n", "Message number, 1 is the newest. Default 1", false)]),
         Tool(name: "mail_links", description: "List the links in one caught message, for example a link to verify an email address.", command: ["mail:links"], params: [("n", "Message number, 1 is the newest. Default 1", false)]),
-        Tool(name: "db_list", description: "List the databases on the local MySQL server (127.0.0.1, user root).", command: ["db:list"]),
+        Tool(name: "db_list", description: "List the databases on the MySQL server of corral db:config (default 127.0.0.1, user root).", command: ["db:list"]),
         Tool(name: "db_create", description: "Create a database on the local MySQL server.", command: ["db:create"], params: [("name", "Database name. Default: the database of the site in the server's folder", false)]),
     ]
 

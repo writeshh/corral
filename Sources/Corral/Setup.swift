@@ -81,13 +81,13 @@ extension Corral {
     func setUpWordPress(_ site: Site) throws {
         let host = "\(site.name).\(config.tld)"
         try setSecure(site, true)
-        for step in CLI.wpSetupSteps(name: site.name, host: host, dir: site.path, wp: config.wordpress) { try runStep(step, in: site.path) }
+        for step in CLI.wpSetupSteps(name: site.name, host: host, dir: site.path, wp: config.wordpress, mysql: config.mysql) { try runStep(step, in: site.path) }
     }
 
     func setUpLaravel(_ site: Site) throws {
         let host = "\(site.name).\(config.tld)"
         try setSecure(site, true)
-        try CLI.laravelSetup(name: site.name, host: host, dir: site.path, seed: false) { try self.runStep($0, in: site.path) }
+        try CLI.laravelSetup(name: site.name, host: host, dir: site.path, seed: false, mysql: config.mysql) { try self.runStep($0, in: site.path) }
     }
 
     /// Loads a SQL dump into the site's WordPress database, then moves its URLs to the site's own name.

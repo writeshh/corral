@@ -92,7 +92,10 @@ enum CLI {
                                    Without --with, Corral uses the first of these in PATH.
       db [name]                    open a database in the app for mysql:// links, for example TablePlus.
                                    Without a name: the database of the site in the current folder (.env or wp-config.php)
-      db:list                      list the databases on the local MySQL server (127.0.0.1, user root)
+      db:list                      list the databases on the MySQL server of db:config
+      db:config [--host h] [--port p] [--user u] [--password p]
+                                   the MySQL server of the db commands, wp:setup and laravel:setup
+                                   (default 127.0.0.1, port 3306, user root, no password)
       db:create [name] | db:drop [name] [--yes]
                                    create or drop a database. db:drop asks first.
       mcp                          run an MCP server on stdin and stdout for coding agents, for example
@@ -273,7 +276,7 @@ enum CLI {
                 if let secure = project.secure, secure != corral.isSecured(site) { try corral.setSecure(site, secure) }
                 print("\(corral.url(site).absoluteString) -> \(cwd)")
                 if let db = project.database {
-                    do { try runLive(database(corral.phpCommand(for: site), "create", db)) } catch { print("Create the database later with: corral db:create \(db)") }
+                    do { try runLive(database(corral.phpCommand(for: site), corral.config.mysql, "create", db)) } catch { print("Create the database later with: corral db:create \(db)") }
                 }
             case "dev":
                 let site = try siteArgument(corral, arg1, cwd)
@@ -526,7 +529,7 @@ enum CLI {
                 putBinFirst(corral)
                 let (name, host) = try linkAndSecure(corral, arg1, cwd)
                 let wp = corral.config.wordpress
-                for step in wpSetupSteps(name: name, host: host, dir: cwd, wp: wp) { try runLive(step) }
+                for step in wpSetupSteps(name: name, host: host, dir: cwd, wp: wp, mysql: corral.config.mysql) { try runLive(step) }
                 print("https://\(host)/wp-admin  (user \(wp.adminUser), password \(wp.adminPassword))")
                 NSWorkspace.shared.open(URL(string: "https://\(host)/wp-admin")!)
             case "wp:import":
@@ -558,6 +561,23 @@ enum CLI {
                 if let problem = wp.problem { throw CorralError(problem) }
                 if wp != corral.config.wordpress { corral.config.wordpress = wp; try corral.save() }
                 print("user \(wp.adminUser), password \(wp.adminPassword), email \(wp.adminEmail.isEmpty ? "admin@<site>.\(corral.config.tld)" : wp.adminEmail), locale \(wp.locale), table prefix \(wp.tablePrefix)")
+            case "db:config":
+                var mysql = corral.config.mysql, rest = Array(args.dropFirst())
+                guard rest.count % 2 == 0 else { throw CorralError("Each option needs a value, for example --port 3307. Use --password '' for no password.") }
+                for pair in stride(from: 0, to: rest.count, by: 2) {
+                    let value = rest[pair + 1]
+                    switch rest[pair] {
+                    case "--host": mysql.host = value
+                    case "--port":
+                        guard let port = Int(value), (1...65535).contains(port) else { throw CorralError("\(value) is not a port.") }
+                        mysql.port = port
+                    case "--user": mysql.user = value
+                    case "--password": mysql.password = value
+                    default: throw CorralError("Unknown option \(rest[pair]). Use --host, --port, --user or --password.")
+                    }
+                }
+                if mysql != corral.config.mysql { corral.config.mysql = mysql; try corral.save() }
+                print("host \(mysql.host), port \(mysql.port), user \(mysql.user), \(mysql.password.isEmpty ? "no password" : "password set")")
             case "debug", "coverage":
                 var rest = Array(args.dropFirst())
                 if rest.first == "php" { rest.removeFirst() }
@@ -601,22 +621,25 @@ enum CLI {
             case "mcp":
                 return serveMCP()
             case "db:list":
-                return try exec(database(corral.phpCommand(for: nil), "list"))
+                return try exec(["/usr/bin/env"] + database(corral.phpCommand(for: nil), corral.config.mysql, "list"))
             case "db:create":
-                return try exec(database(corral.phpCommand(for: nil), "create", databaseName(corral, arg1, cwd)))
+                return try exec(["/usr/bin/env"] + database(corral.phpCommand(for: nil), corral.config.mysql, "create", databaseName(corral, arg1, cwd)))
             case "db:drop":
                 let name = try databaseName(corral, args.dropFirst().first { !$0.hasPrefix("--") }, cwd)
                 guard !systemDatabases.contains(name) else { throw CorralError("\(name) is a MySQL system database.") }
                 guard confirm("Drop the database \(name) and all its tables? This cannot be undone.", Set(args)) else { print("Nothing changed."); return 1 }
-                return try exec(database(corral.phpCommand(for: nil), "drop", name))
+                return try exec(["/usr/bin/env"] + database(corral.phpCommand(for: nil), corral.config.mysql, "drop", name))
             case "db":
                 let name = try databaseName(corral, arg1, cwd)
-                var url = URLComponents(string: "mysql://root@127.0.0.1:3306")!
-                url.path = "/" + name
+                let mysql = corral.config.mysql
+                var url = URLComponents()
+                (url.scheme, url.host, url.port, url.user, url.path) = ("mysql", mysql.host, mysql.port, mysql.user, "/" + name)
+                if !mysql.password.isEmpty { url.password = mysql.password }
                 guard NSWorkspace.shared.urlForApplication(toOpen: url.url!) != nil else {
                     throw CorralError("No app opens mysql:// links. Install a database app such as TablePlus.")
                 }
                 NSWorkspace.shared.open(url.url!)
+                url.password = nil // not in the terminal history
                 print(url.string!)
             case "tools":
                 for tool in Corral.tools {
@@ -692,7 +715,7 @@ enum CLI {
             case "laravel:setup":
                 putBinFirst(corral)
                 let (name, host) = try linkAndSecure(corral, args.dropFirst().first { !$0.hasPrefix("--") }, cwd)
-                try laravelSetup(name: name, host: host, dir: cwd, seed: args.contains("--seed"))
+                try laravelSetup(name: name, host: host, dir: cwd, seed: args.contains("--seed"), mysql: corral.config.mysql)
                 print("https://\(host)")
                 NSWorkspace.shared.open(URL(string: "https://\(host)")!)
             case "update":
@@ -742,13 +765,14 @@ enum CLI {
 
     /// The commands of `corral wp:setup`, in order. Each one runs through `env`, so `wp` and `php` come from PATH.
     /// Core and config are skipped when the folder already has them, so a rerun never overwrites a wp-config.php.
-    static func wpSetupSteps(name: String, host: String, dir: String, wp: WordPressDefaults = WordPressDefaults()) -> [[String]] {
+    static func wpSetupSteps(name: String, host: String, dir: String, wp: WordPressDefaults = WordPressDefaults(),
+                             mysql: MySQLSettings = MySQLSettings()) -> [[String]] {
         let db = dbName("wp_", name)
         let has = { FileManager.default.fileExists(atPath: dir + "/" + $0) }
-        var steps = [createDatabase(db)]
+        var steps = [createDatabase(db, mysql)]
         if !has("wp-load.php") { steps.append(["wp", "core", "download", "--skip-content", "--locale=\(wp.locale)"]) }
         if !has("wp-config.php") {
-            steps.append(["wp", "config", "create", "--dbname=\(db)", "--dbuser=root", "--dbpass=", "--dbhost=127.0.0.1", "--dbprefix=\(wp.tablePrefix)", "--locale=\(wp.locale)"])
+            steps.append(["wp", "config", "create", "--dbname=\(db)", "--dbuser=\(mysql.user)", "--dbpass=\(mysql.password)", "--dbhost=\(mysql.hostAndPort)", "--dbprefix=\(wp.tablePrefix)", "--locale=\(wp.locale)"])
         }
         steps.append(["wp", "core", "install", "--url=https://\(host)", "--title=\(name)", "--admin_user=\(wp.adminUser)",
                       "--admin_password=\(wp.adminPassword)", "--admin_email=\(wp.email(host))", "--locale=\(wp.locale)", "--skip-email"])
@@ -776,19 +800,22 @@ enum CLI {
     }
 
     /// Creates a MySQL database with the `php` in PATH. See `database`.
-    static func createDatabase(_ db: String) -> [String] { database(["php"], "create", db) }
+    static func createDatabase(_ db: String, _ mysql: MySQLSettings = MySQLSettings()) -> [String] { database(["php"], mysql, "create", db) }
 
     /// MySQL's own databases: db:list hides them and db:drop refuses them.
     static let systemDatabases: Set<String> = ["information_schema", "mysql", "performance_schema", "sys"]
 
     /// Lists, creates, or drops a MySQL database with PHP (mysqli), so no `mysql` client is needed. It uses the same server
-    /// as the configs that the setup writes: 127.0.0.1, user root, no password. The name goes in as an argument, not as code.
-    static func database(_ php: [String], _ action: String, _ name: String = "") -> [String] {
-        php + ["-r", """
+    /// as the configs that the setup writes (`corral db:config`). The connection goes in php's environment, not in its
+    /// arguments. The name goes in as an argument, not as code. Run the result through /usr/bin/env.
+    static func database(_ php: [String], _ mysql: MySQLSettings, _ action: String, _ name: String = "") -> [String] {
+        mysql.env + php + ["-r", """
         mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
         [, $action, $name] = $argv;
+        $host = getenv('DB_HOST'); $port = 3306;
+        if (str_contains($host, ':')) { [$host, $port] = explode(':', $host, 2); }
         try {
-            $db = new mysqli('127.0.0.1', 'root', '');
+            $db = new mysqli($host, getenv('DB_USER'), getenv('DB_PASSWORD'), '', (int) $port);
             if ($action === 'list') {
                 foreach ($db->query('SHOW DATABASES') as $row) {
                     if (!in_array($row['Database'], ['\(systemDatabases.sorted().joined(separator: "', '"))'])) echo $row['Database'], PHP_EOL;
@@ -806,7 +833,11 @@ enum CLI {
                 $db->query("DROP DATABASE $quoted");
                 echo "Dropped database $name.", PHP_EOL;
             }
-        } catch (Throwable $e) { fwrite(STDERR, 'MySQL on 127.0.0.1 (user root): ' . $e->getMessage() . PHP_EOL); exit(1); }
+        } catch (Throwable $e) {
+            fwrite(STDERR, 'MySQL on ' . getenv('DB_HOST') . ' (user ' . getenv('DB_USER') . '): ' . $e->getMessage() . PHP_EOL);
+            fwrite(STDERR, 'Set the server, the port, the user and the password with: corral db:config' . PHP_EOL);
+            exit(1);
+        }
         """, "--", action, name]
     }
 
@@ -854,9 +885,9 @@ enum CLI {
     }
 
     /// The .env of a fresh clone: .env.example with the URL and a local MySQL database. Commented DB_ lines count.
-    static func laravelEnv(_ example: String, host: String, db: String) -> String {
-        let values = [("APP_URL", "https://\(host)"), ("DB_CONNECTION", "mysql"), ("DB_HOST", "127.0.0.1"), ("DB_PORT", "3306"),
-                      ("DB_DATABASE", db), ("DB_USERNAME", "root"), ("DB_PASSWORD", "")]
+    static func laravelEnv(_ example: String, host: String, db: String, mysql: MySQLSettings = MySQLSettings()) -> String {
+        let values = [("APP_URL", "https://\(host)"), ("DB_CONNECTION", "mysql"), ("DB_HOST", mysql.host), ("DB_PORT", String(mysql.port)),
+                      ("DB_DATABASE", db), ("DB_USERNAME", Corral.envQuote(mysql.user)), ("DB_PASSWORD", Corral.envQuote(mysql.password))]
         var text = example
         for (key, value) in values {
             text = text.replacingOccurrences(of: "\n# \(key)=", with: "\n\(key)=")
@@ -867,7 +898,8 @@ enum CLI {
 
     /// Set up a cloned Laravel project. An existing .env is never touched, so a project that already has a database
     /// (maybe a remote one) gets only `composer install` and the npm build, and no migrations.
-    static func laravelSetup(name: String, host: String, dir: String, seed: Bool, runLive: ([String]) throws -> Void = CLI.runLive) throws {
+    static func laravelSetup(name: String, host: String, dir: String, seed: Bool, mysql: MySQLSettings = MySQLSettings(),
+                             runLive: ([String]) throws -> Void = CLI.runLive) throws {
         let fm = FileManager.default
         let has = { fm.fileExists(atPath: dir + "/" + $0) }
         if !has("vendor/autoload.php") { try runLive(["composer", "install"]) }
@@ -878,9 +910,9 @@ enum CLI {
                 throw CorralError("No .env and no .env.example in \(dir).")
             }
             let db = dbName("", name)
-            try laravelEnv(example, host: host, db: db).write(toFile: dir + "/.env", atomically: true, encoding: .utf8)
+            try laravelEnv(example, host: host, db: db, mysql: mysql).write(toFile: dir + "/.env", atomically: true, encoding: .utf8)
             try runLive(["php", "artisan", "key:generate"])
-            try runLive(createDatabase(db))
+            try runLive(createDatabase(db, mysql))
             try runLive(["php", "artisan", "migrate"] + (seed ? ["--seed"] : []))
         }
         if has("package.json") {
