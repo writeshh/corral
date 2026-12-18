@@ -269,15 +269,19 @@ struct FieldRow: View {
     var help: String?
     @Binding var text: String
     var prompt: String?
+    var secure = false
 
-    init(_ title: String, help: String? = nil, text: Binding<String>, prompt: String? = nil) {
-        (self.title, self.help, self._text, self.prompt) = (title, help, text, prompt)
+    init(_ title: String, help: String? = nil, text: Binding<String>, prompt: String? = nil, secure: Bool = false) {
+        (self.title, self.help, self._text, self.prompt, self.secure) = (title, help, text, prompt, secure)
     }
 
     var body: some View {
         SettingRow(title, help: help) {
-            TextField(title, text: $text, prompt: prompt.map { Text(verbatim: $0).foregroundStyle(Color.inkFaint) }) // verbatim: a URL must not become a link
-                .labelsHidden().designField().frame(width: 200)
+            let prompt = prompt.map { Text(verbatim: $0).foregroundStyle(Color.inkFaint) } // verbatim: a URL must not become a link
+            Group {
+                if secure { SecureField(title, text: $text, prompt: prompt) } else { TextField(title, text: $text, prompt: prompt) }
+            }
+            .labelsHidden().designField().frame(width: 200)
         }
     }
 }
@@ -743,9 +747,31 @@ final class WordPressDraft: ObservableObject {
     func loadOnce(_ wp: WordPressDefaults) { if !loaded { values = wp; loaded = true } }
 }
 
+/// The MySQL settings as text until Apply. The port is text, so a field can be empty while you type.
+final class MySQLDraft: ObservableObject {
+    @Published var host = ""
+    @Published var port = ""
+    @Published var user = ""
+    @Published var password = ""
+    private var loaded = false
+    func load(_ m: MySQLSettings) { (host, port, user, password) = (m.host, String(m.port), m.user, m.password) }
+    func loadOnce(_ m: MySQLSettings) { if !loaded { load(m); loaded = true } }
+
+    /// The values, or nil when the port is not a number from 1 to 65535.
+    var settings: MySQLSettings? {
+        guard let p = Int(port), (1...65535).contains(p) else { return nil }
+        var m = MySQLSettings()
+        (m.host, m.port, m.user, m.password) = (host.trimmingCharacters(in: .whitespaces), p, user, password)
+        return m
+    }
+
+    func differs(from m: MySQLSettings) -> Bool { settings != m }
+}
+
 struct ToolsTab: View {
     @ObservedObject var model: Model
     @StateObject private var wp = WordPressDraft()
+    @StateObject private var mysql = MySQLDraft()
 
     var body: some View {
         SettingsPage {
@@ -787,8 +813,25 @@ struct ToolsTab: View {
             } footer: {
                 Footer("\"Set Up WordPress…\" and corral wp:setup use these values. The password is visible, because the site runs only on this Mac.")
             }
+            Card {
+                FieldRow("Host", text: $mysql.host, prompt: "127.0.0.1")
+                FieldRow("Port", text: $mysql.port, prompt: "3306")
+                FieldRow("User", text: $mysql.user, prompt: "root")
+                FieldRow("Password", text: $mysql.password, prompt: "No password", secure: true)
+                SettingRow(mysql.differs(from: model.snap.mysql) ? "Changes not applied" : "") {
+                    HStack {
+                        Button("Revert") { mysql.load(model.snap.mysql) }
+                        Button("Apply", action: applyMySQL)
+                    }
+                    .disabled(model.busy != nil || !mysql.differs(from: model.snap.mysql))
+                }
+            } header: {
+                Text("MySQL")
+            } footer: {
+                Footer("Corral creates the databases of new WordPress and Laravel sites on this server. The db commands use it too. Sites that exist keep their own .env or wp-config.php.")
+            }
         }
-        .onAppear { model.checkToolUpdates(); wp.loadOnce(model.snap.wordpress) }
+        .onAppear { model.checkToolUpdates(); wp.loadOnce(model.snap.wordpress); mysql.loadOnce(model.snap.mysql) }
     }
 }
 
@@ -797,6 +840,12 @@ extension ToolsTab {
         let values = wp.values
         if let problem = values.problem { model.error = problem; return }
         model.run("Saving WordPress defaults") { c in c.config.wordpress = values; try c.save() }
+    }
+
+    private func applyMySQL() {
+        guard let values = mysql.settings else { model.error = "The port must be a number from 1 to 65535."; return }
+        if values.host.isEmpty || values.user.isEmpty { model.error = "The host and the user cannot be empty."; return }
+        model.run("Saving MySQL settings") { c in c.config.mysql = values; try c.save() }
     }
 }
 

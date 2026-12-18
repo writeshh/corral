@@ -104,6 +104,7 @@ struct Snapshot: Sendable {
     var dumps = false
     var queries = false
     var wordpress = WordPressDefaults()
+    var mysql = MySQLSettings()
     var mail = false
     var xdebug = XdebugSettings()
     var devStart = DevStart.manual
@@ -138,6 +139,7 @@ struct Snapshot: Sendable {
         dumps = c.config.dumps
         queries = c.config.queries
         wordpress = c.config.wordpress
+        mysql = c.config.mysql
         mail = c.config.mail
         xdebug = c.config.xdebug
         xdebugBuilds = c.neededPHP(php).filter { php[$0].flatMap(c.xdebugPath) != nil }

@@ -82,7 +82,7 @@ func renderUI() async throws {
         ("settings-window", 580, 520, AnyView(SettingsView(model: model))),
         ("settings-general", 580, 640, AnyView(GeneralTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-php", 580, 1400, AnyView(PHPTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
-        ("settings-tools", 580, 760, AnyView(ToolsTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
+        ("settings-tools", 580, 1040, AnyView(ToolsTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-sites", 580, 640, AnyView(SitesTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-certificates", 580, 460, AnyView(CertificatesTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-about", 580, 560, AnyView(AboutTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),

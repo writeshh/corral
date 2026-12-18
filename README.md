@@ -129,7 +129,7 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral share [site] [--with tool]` | Share a site on a public URL through `cloudflared`, `ngrok`, or `expose`. Install one first, for example `brew install cloudflared`, which needs no account. Without `--with`, Corral uses the first of these in PATH. Links that a page builds from `APP_URL` or the WordPress site address still point to `.test`. |
 | `corral db [name]` | Open a database in the app for `mysql://` links, for example TablePlus. Without a name, Corral uses the database of the site in the current folder: `DB_DATABASE` in `.env`, or `DB_NAME` in `wp-config.php`. |
 | `corral db:list` | List the databases on the MySQL server of `corral db:config`. |
-| `corral db:config [--host h] [--port p] [--user u] [--password p]` | Set the MySQL server of the `db` commands, `wp:setup`, and `laravel:setup`. The default is `127.0.0.1`, port 3306, user `root`, with no password. Without options, the command shows the settings. Use `--password ''` to remove the password. |
+| `corral db:config [--host h] [--port p] [--user u] [--password p]` | Set the MySQL server of the `db` commands, `wp:setup`, and `laravel:setup`. The default is `127.0.0.1`, port 3306, user `root`, with no password. Without options, the command shows the settings. Use `--password ''` to remove the password. The same settings are in Settings > Tools > MySQL. |
 | `corral db:create [name]` | Create a database. Without a name, Corral uses the database of the site in the current folder. |
 | `corral db:drop [name] [--yes]` | Drop a database. Corral asks first, unless you add `--yes`. |
 | `corral mcp` | Run an MCP server for coding agents. See [MCP server](#mcp-server). |

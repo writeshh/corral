@@ -724,6 +724,14 @@ import Testing
     let old = try JSONDecoder().decode(Config.self, from: Data(#"{"tld":"test","mysql":{"port":3307}}"#.utf8))
     #expect(old.mysql.port == 3307 && old.mysql.host == "127.0.0.1" && old.mysql.user == "root" && old.mysql.password == "")
     #expect(try JSONDecoder().decode(Config.self, from: Data(#"{"tld":"test"}"#.utf8)).mysql == MySQLSettings())
+
+    // The Settings draft: the port is text until Apply, and only a real port applies.
+    let draft = MySQLDraft()
+    draft.load(MySQLSettings())
+    #expect(!draft.differs(from: MySQLSettings()))
+    draft.port = "3307"
+    #expect(draft.settings?.port == 3307 && draft.differs(from: MySQLSettings()))
+    for bad in ["", "abc", "0", "70000"] { draft.port = bad; #expect(draft.settings == nil) }
 }
 
 @Test func portlessRoutes() throws {
