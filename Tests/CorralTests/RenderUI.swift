@@ -79,6 +79,7 @@ func renderUI() async throws {
     let screens: [(String, CGFloat, CGFloat?, AnyView)] = [
         ("quick-menu", 280, nil, AnyView(Panel(model: model))),
         ("main-window", 920, 520, AnyView(MainView(model: model, insights: Insights(), mail: MailServer.shared))),
+        ("commands", 720, 1100, AnyView(CommandsView(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-window", 580, 520, AnyView(SettingsView(model: model))),
         ("settings-general", 580, 640, AnyView(GeneralTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-php", 580, 1400, AnyView(PHPTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),

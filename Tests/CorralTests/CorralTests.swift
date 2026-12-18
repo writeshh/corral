@@ -1564,3 +1564,9 @@ import Testing
     #expect(Corral.tldList(" Internal, ,local ") == ["internal", "local"])
     #expect(Corral.domainProblem("test", ["internal"]) == nil && Corral.domainProblem("te st", []) != nil)
 }
+
+@Test func commandRunnerReturnsStatusAndOutput() {
+    let r = CommandRunner.run("echo out; echo err >&2; exit 3")
+    #expect(r.status == 3 && r.output == "out\nerr\n")
+    #expect(CommandRunner.path.hasPrefix(Corral().binDir + ":")) // Corral's corral, php and wp come first
+}

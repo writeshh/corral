@@ -256,14 +256,15 @@ Click the Corral icon in the menu bar to open the quick menu. The quick menu sho
 
 ### Main window
 
-The main window has a sidebar with **Sites** and the Insights views.
+The main window has a sidebar with **Sites**, **Commands**, and the Insights views.
 
 - **Sites** lists all sites in groups, one group for each parked folder. Each row shows the favicon, the kind of project (Laravel, WordPress, Payload, Next.js, and more), the framework version or the PHP version, and the folder. Click a site to select it. Double-click it to open it in the browser.
 - Type in the search field to filter the sites. Return opens the first match.
 - Site actions: copy the URL, show the folder in Finder, serve over HTTPS, and select the PHP version
 - Hold the pointer over a site to show its buttons: open in the browser, and "..." for the site actions. A right-click shows the same actions.
+- **Commands** lists every `corral` command in groups, with what it does and an example. Edit the command line, then click **Copy** or **Run**. Run shows the output below the command. Commands that ask questions, run until you stop them, or use the current folder open in a new Terminal window. Corral asks first before it runs a command that removes or stops something. Type in the search field to filter the commands. `corral help` shows the same list.
 
-While the main window is open, Corral has an app menu. The **Services** menu starts, stops and restarts the services and sets the global PHP version. The **View** menu changes the view (⌘1 to ⌘6).
+While the main window is open, Corral has an app menu. The **Services** menu starts, stops and restarts the services and sets the global PHP version. The **View** menu changes the view (⌘1 to ⌘6, and ⌘K for Commands).
 
 ### Background service
 

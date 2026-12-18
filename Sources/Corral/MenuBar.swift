@@ -185,6 +185,7 @@ final class Model: ObservableObject {
         noticeIsBackground = true
     }
     @Published var filter = ""
+    @Published var commandFilter = "" // the search field of the Commands page
     @Published private(set) var latestPHP: [String: String] = [:] // PHP version -> newest full version in the build list
     @Published private(set) var update: Corral.Update? // a newer release than this app
     @Published private(set) var checkingUpdate = false

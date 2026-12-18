@@ -8,6 +8,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- A Commands page in the main window (⌘K) lists every `corral` command in groups, with what it does and an example to edit. Copy copies the command line. Run runs it in the app and shows the output, or opens it in Terminal when it asks questions, runs until you stop it, or uses the current folder. Corral asks first before a command that removes or stops something. `corral help` shows the same list, in groups.
 - Every setting of the app now has a command: `corral tld` (main and extra TLDs), `corral ini:get` and `corral ini:set` (php.ini values), `corral fpm` (the PHP-FPM pool), `corral dumps`, `corral mail:catch`, and `corral app` (open at login, show in the Dock, install updates automatically).
 - `corral help` shows the commands in groups, such as Setup, Sites, PHP, and Databases.
 - `corral db:config` sets the MySQL host, port, user, and password. The `db` commands, `wp:setup`, `laravel:setup`, the panel's setup actions, and `corral link` (for the database of `.corral.json`) use them. Before, Corral always used `127.0.0.1`, port 3306, user `root`, with no password.

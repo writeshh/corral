@@ -19,7 +19,7 @@ struct MainView: View {
     ]
 
     /// An unknown stored value shows Sites.
-    private var section: String { Self.insightsSections.contains { $0.0 == stored } ? stored : "sites" }
+    private var section: String { stored == "commands" || Self.insightsSections.contains { $0.0 == stored } ? stored : "sites" }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -35,6 +35,7 @@ struct MainView: View {
                     case "queries": QueriesView(model: model)
                     case "profiles": ProfilesView(model: model)
                     case "dumps": DumpsView(model: model, insights: insights)
+                    case "commands": CommandsView(model: model)
                     default: SitesView(model: model)
                     }
                 }
@@ -52,12 +53,13 @@ struct MainView: View {
 
     private func go(_ id: String) {
         stored = id
-        if id != "sites" { insightsTab = id }
+        if id != "sites" && id != "commands" { insightsTab = id }
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
             SidebarItem(title: "Sites", symbol: "folder", trailing: String(model.snap.rows.count), active: section == "sites") { go("sites") }
+            SidebarItem(title: "Commands", symbol: "terminal", active: section == "commands") { go("commands") }
             Text("Insights").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.inkMuted)
                 .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4)
             ForEach(Self.insightsSections, id: \.0) { id, title, symbol in
@@ -87,7 +89,7 @@ struct MainView: View {
     /// The title of the view. Sites adds the filter and Park Folder.
     private var header: some View {
         HStack(spacing: 8) {
-            Text(Self.insightsSections.first { $0.0 == section }?.1 ?? "Sites").font(.system(size: 15, weight: .semibold))
+            Text(section == "commands" ? "Commands" : Self.insightsSections.first { $0.0 == section }?.1 ?? "Sites").font(.system(size: 15, weight: .semibold))
             Spacer(minLength: 8)
             if section == "sites" {
                 // Return opens the first match: type a few letters, press Return, and the site opens.
@@ -97,6 +99,7 @@ struct MainView: View {
                 .frame(width: 240)
                 Button(action: model.park) { Label("Park Folder…", systemImage: "folder.badge.plus") }.buttonStyle(CorralButtonStyle())
             }
+            if section == "commands" { SearchField(text: $model.commandFilter).frame(width: 240) }
         }
         .padding(.horizontal, 12)
         .frame(height: 44)
@@ -509,6 +512,7 @@ struct AppCommands: Commands {
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 2))))
             }
             Button("Insights") { section = insightsTab }.keyboardShortcut("i")
+            Button("Commands") { section = "commands" }.keyboardShortcut("k")
             Divider()
         }
         CommandMenu("Services") {

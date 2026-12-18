@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 
 /// One command of `corral help` and one row of the Commands page. The list below is the only copy of the
 /// command descriptions, so the help text and the page always agree.
@@ -177,5 +178,156 @@ extension CommandInfo {
             lines[lines.count - 1] += (lines[lines.count - 1].isEmpty ? "" : " ") + word
         }
         return lines
+    }
+}
+
+// MARK: Commands page
+
+/// Runs a command line of the Commands page. Corral's bin folder comes first in PATH, so `corral`, `php`, `composer`
+/// and `wp` are Corral's. The command runs in the home folder.
+enum CommandRunner {
+    static var path: String { [Corral().binDir, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].joined(separator: ":") }
+
+    /// Runs the line in sh and returns its exit code and output (stdout and stderr together).
+    static func run(_ line: String) -> (status: Int32, output: String) {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("corral-command-\(UUID().uuidString)")
+        FileManager.default.createFile(atPath: out.path, contents: nil)
+        defer { try? FileManager.default.removeItem(at: out) }
+        guard let handle = try? FileHandle(forWritingTo: out) else { return (1, "Cannot write the output file.") }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", line]
+        p.environment = ProcessInfo.processInfo.environment.merging(["PATH": path]) { $1 }
+        p.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        (p.standardOutput, p.standardError, p.standardInput) = (handle, handle, FileHandle.nullDevice)
+        do { try p.run() } catch { return (1, error.localizedDescription) }
+        p.waitUntilExit()
+        try? handle.close()
+        return (p.terminationStatus, (try? String(contentsOf: out, encoding: .utf8)) ?? "")
+    }
+
+    /// Opens the line in a new Terminal window, in the home folder. The window keeps a shell after the command ends.
+    /// A .command file needs no Apple Events permission. It deletes itself when it starts.
+    static func openInTerminal(_ line: String) throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("corral-\(UUID().uuidString).command")
+        let quotedPath = "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        try "#!/bin/sh\nrm -f \"$0\"\ncd ~\nexport PATH=\(quotedPath)\n\(line)\nexec \"${SHELL:-/bin/zsh}\" -l\n"
+            .write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        NSWorkspace.shared.open(file)
+    }
+}
+
+/// Every corral command, in groups: what it does, and a command line to copy or run.
+struct CommandsView: View {
+    @ObservedObject var model: Model
+
+    private var sections: [CommandSection] {
+        let words = model.commandFilter.lowercased().split(separator: " ")
+        guard !words.isEmpty else { return CommandInfo.groups }
+        return CommandInfo.groups.compactMap { group in
+            let list = group.commands.filter { c in
+                let text = "\(group.title) \(c.syntax) \(c.summary) \(c.example)".lowercased()
+                return words.allSatisfy { text.contains($0) }
+            }
+            return list.isEmpty ? nil : CommandSection(title: group.title, commands: list)
+        }
+    }
+
+    var body: some View {
+        SettingsPage {
+            Footer("Edit a command line, then copy it or run it. Commands that ask questions, run until you stop them, or use the current folder open in Terminal. Run in Terminal opens it in your home folder: change to a site folder first where a command needs one.")
+            if sections.isEmpty {
+                Text("No command matches \u{201C}\(model.commandFilter)\u{201D}.").foregroundStyle(Color.inkMuted).padding(.horizontal, 12)
+            }
+            ForEach(sections) { group in
+                Card(group.title) {
+                    ForEach(group.commands) { CommandRow(info: $0, model: model) }
+                }
+            }
+        }
+    }
+}
+
+struct CommandRow: View {
+    let info: CommandInfo
+    @ObservedObject var model: Model
+    @State private var line = ""
+    @State private var running = false
+    @State private var result: (status: Int32, output: String)?
+
+    /// Where the line runs: the row of the typed command decides, so an edited line still runs in the right place.
+    private var place: CommandInfo.Place { CommandInfo.info(for: line)?.place ?? .terminal }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(info.syntax).font(.system(size: 12, weight: .medium, design: .monospaced)).textSelection(.enabled)
+            Text(info.summary).rowHelp().fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                TextField("Command", text: $line).font(.system(size: 12, design: .monospaced)).labelsHidden().designField()
+                    .onSubmit(run)
+                Button(action: copy) { Label("Copy", systemImage: "doc.on.doc") }
+                    .help("Copy the command line")
+                Button(action: run) {
+                    Label(place == .app ? "Run" : "Run in Terminal", systemImage: place == .app ? "play" : "terminal")
+                        .frame(minWidth: 150) // the same width in every row, so the command fields line up
+                }
+                .disabled(running || line.trimmingCharacters(in: .whitespaces).isEmpty)
+                .help(place == .app ? "Run it here and show the output" : "Open it in a new Terminal window")
+            }
+            if running {
+                ProgressView().controlSize(.small)
+            } else if let result {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(result.status == 0 ? "Done" : "Exit code \(result.status)")
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(result.status == 0 ? Color.inkMuted : .red)
+                    if !result.output.isEmpty {
+                        ScrollView {
+                            Text(result.output.trimmingCharacters(in: .newlines))
+                                .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                        }
+                        .frame(maxHeight: 220)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .background(Color.surface, in: .rect(cornerRadius: 6))
+                        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.border) }
+                    }
+                }
+            }
+        }
+        .settingRow()
+        .onAppear { if line.isEmpty { line = info.example } }
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(line, forType: .string)
+        model.notice = "Copied \(line)"
+    }
+
+    private func run() {
+        let line = line.trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty, !running else { return }
+        if let name = CommandInfo.name(of: line), CommandInfo.askFirst.contains(name) {
+            let alert = NSAlert()
+            alert.messageText = "Run \(line)?"
+            alert.informativeText = "This command removes or stops something."
+            alert.addButton(withTitle: "Run").hasDestructiveAction = true
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        guard place == .app else {
+            do { try CommandRunner.openInTerminal(line) } catch { model.error = error.localizedDescription }
+            return
+        }
+        running = true
+        Task.detached {
+            let r = CommandRunner.run(line)
+            await MainActor.run {
+                result = r
+                running = false
+                model.refresh() // the command may have changed settings or sites
+            }
+        }
     }
 }
