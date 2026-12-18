@@ -1631,6 +1631,19 @@ final class Corral: @unchecked Sendable {
         }
     }
 
+    /// True when nothing answers on 127.0.0.2:80, so pf does not send the browser's requests to nginx. VPN and Docker
+    /// apps can load pf rules with `set skip on lo0`, which turns off Corral's redirect. curl exit 7 is a refused
+    /// connection. A firewall that drops the packets gives a timeout instead, so it does not count.
+    static func redirectIsOff() -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+        p.arguments = ["-s", "-o", "/dev/null", "--connect-timeout", "3", "http://\(loopback)/"]
+        (p.standardOutput, p.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
+        guard (try? p.run()) != nil else { return false }
+        p.waitUntilExit()
+        return p.terminationStatus == 7
+    }
+
     /// One request to a site: the HTTP status (0 for no response) and the page, plus the new lines of `log`.
     /// It goes to the address that the browser uses, so the check also covers the pf redirect. Some pf rules
     /// (for example from Herd) drop direct connections to nginx's own ports.

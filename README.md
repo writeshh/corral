@@ -432,6 +432,12 @@ To use Herd again, run this command, then start Herd:
 corral migrate:herd --undo
 ```
 
+### Problems after the move
+
+- **The URL has `:1355`.** Port 1355 is the proxy of portless, not Corral. The old URL comes from the browser history. Open `https://<name>.test` with no port. Do not start portless on `.test`.
+- **No `.test` site opens, and `corral check` says that nothing answers on 127.0.0.2.** Another app turned off the pf redirect to nginx with `set skip on lo0`. VPN and Docker apps such as OrbStack can do this. Run `sudo pfctl -f /etc/pf.conf`. If the sites still do not open, run `corral install`.
+- **`wp:setup` or `db:create` cannot connect to MySQL.** Your MySQL server uses a different port, user, or password. Set them with `corral db:config`, for example `corral db:config --port 3307`.
+
 ### Uninstall Herd
 
 After the move, run `corral uninstall:herd --dry-run` to see what goes, then `corral uninstall:herd`.

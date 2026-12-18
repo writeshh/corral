@@ -331,6 +331,14 @@ enum CLI {
                 return try runDevServer(corral, name: name, port: port, command: command)
             case "check":
                 guard corral.isRunning else { throw CorralError("Corral is not running. Run corral start first.") }
+                if Corral.redirectIsOff() {
+                    throw CorralError("""
+                    Nothing answers on \(Corral.loopback). The pf redirect from ports 80 and 443 to nginx is off.
+                    A VPN or Docker app (for example OrbStack) can turn it off with `set skip on lo0`.
+                    Run: sudo pfctl -f /etc/pf.conf
+                    If the sites still do not open, run: corral install
+                    """)
+                }
                 let problems = corral.checkSites { done, total in
                     FileHandle.standardError.write(Data("\rChecking sites: \(done) of \(total)".utf8))
                 }
