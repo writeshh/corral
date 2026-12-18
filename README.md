@@ -100,12 +100,16 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral php:install <version>` | Download and install a PHP version, for example `8.4`. |
 | `corral php:update [version\|all]` | Install the newest build of a PHP version, or of every installed version. |
 | `corral ini [version]` | Open `php.ini` of a version in the editor of `$VISUAL` or `$EDITOR`, or in the default app. Without a version, Corral uses the PHP of the site in the current folder. |
+| `corral ini:get [key] [--php ver]` | Show a `php.ini` value. Without a key, show the values of Settings > PHP. |
+| `corral ini:set <key> <value> [--php ver]` | Change a `php.ini` value after PHP accepts it, then reload PHP-FPM. `upload_max_filesize` also sets `post_max_size`. |
+| `corral fpm [--php ver] [--pm p] [--max-children n] [--timeout s] [--slowlog s]` | Set the PHP-FPM pool of a version, as in Settings > PHP. Without options, show it. |
 | `corral php:uninstall <version>` | Remove a PHP version that Corral installed. |
 | `corral xdebug [on\|off]` | Turn the Xdebug debug pool on or off. See [Xdebug](#xdebug). |
 | `corral wp:setup [name]` | Set up WordPress in the current folder. See [WordPress setup](#wordpress-setup). |
 | `corral profile <url>` | Profile one request with Xdebug and print the cachegrind file. See [Profiler](#profiler). |
 | `corral profiles` | List the profiler files. |
 | `corral queries [on\|off]` | Record the SQL queries, HTTP calls, and cache and queue events of Laravel and WordPress requests. See [Insights](#insights). |
+| `corral dumps [on\|off]` | Send `dump()` and `dd()` output to Insights > Dumps, not to the page. |
 | `corral queries:list [n]` | Print what the newest `n` requests recorded. |
 | `corral queries:watch [--json]` | Print each new request as Corral records it, until you press Ctrl-C. With `--json`, each request is one JSON line. |
 | `corral queries:analyze [n] [--json]` | Show the problems in the newest `n` requests (20 by default): N+1 queries, duplicate queries, slow queries (100 ms or more), and slow HTTP calls (1 s or more). |
@@ -122,6 +126,7 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral mail:attachments [n] [folder]` | Save the attachments of message `n` in a folder (the current folder by default). |
 | `corral mail:use [name]` | Send the mail of a Laravel or WordPress site to Corral, like "Send Mail to Corral" in the site menu of the main window. |
 | `corral mail:clear` | Delete all caught mail. |
+| `corral mail:catch [on\|off]` | Catch mail on 127.0.0.1:2525 while the menu bar app runs. |
 | `corral tinker [site]` | Run `php artisan tinker` in a Laravel site with the site's PHP version. |
 | `corral edit [site]` | Open the site folder (the current folder by default) in the editor of `$VISUAL` or `$EDITOR`. |
 | `corral debug <script> [args]` | Run a PHP script with Xdebug, for example `corral debug artisan migrate`. Corral uses the PHP version and `php.ini` values of the site in the current folder, and the Xdebug settings of `corral xdebug`. |
@@ -142,8 +147,10 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral status` | Show the state of each service. |
 | `corral trust` | Add the local CA to your login keychain. |
 | `corral update` | Install the newest release from GitHub. |
+| `corral app [--login on\|off] [--dock on\|off] [--auto-update on\|off]` | Open Corral at login, show it in the Dock, and install updates automatically, as in Settings. Without options, show them. |
 | `corral install` | Configure DNS and ports 80 and 443. |
 | `corral takeover` | Send `.test` to Corral in place of Laravel Herd. |
+| `corral tld [name] [--extra a,b]` | Set the main TLD and the extra TLDs, as in Settings > General. Without options, show them. |
 | `corral handback` | Give `.test` back to Laravel Herd. |
 | `corral migrate:herd` | Move from Laravel Herd. Add `--dry-run` to see the changes first, or `--undo` to give `.test` back to Herd. |
 | `corral uninstall:herd [--dry-run]` | Remove Herd after the move. Herd.app and its folder go to the Trash. See [Uninstall Herd](#uninstall-herd). |

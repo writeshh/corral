@@ -642,6 +642,26 @@ final class Corral: @unchecked Sendable {
         return nil
     }
 
+    /// The php.ini keys of Settings > PHP and `corral ini:get`.
+    static let iniKeys = ["memory_limit", "upload_max_filesize", "max_execution_time", "max_input_vars", "display_errors",
+                          "error_reporting", "date.timezone", "opcache.enable", "output_buffering"]
+
+    /// The php.ini lines to change for one value. upload_max_filesize also sets post_max_size: a smaller one would cap uploads.
+    static func iniChange(_ key: String, _ value: String) -> [String: String] {
+        key == "upload_max_filesize" ? [key: value, "post_max_size": value] : [key: value]
+    }
+
+    /// Extra TLDs from text such as "internal, Local": lowercase, no spaces, no empty names.
+    static func tldList(_ text: String) -> [String] {
+        text.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// Why the TLDs cannot be used, or nil.
+    static func domainProblem(_ tld: String, _ extra: [String]) -> String? {
+        ([tld] + extra).allSatisfy { $0.wholeMatch(of: /[a-z0-9-]+/) != nil } ? nil
+            : "A TLD can have only letters, digits and hyphens, for example test or internal."
+    }
+
     /// Changes the line that PHP uses for the key, or adds one. Comments and other lines stay as they are.
     static func setIni(_ ini: String, _ key: String, _ value: String) -> String {
         var lines = ini.components(separatedBy: "\n")

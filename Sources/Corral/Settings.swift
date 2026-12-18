@@ -439,13 +439,9 @@ struct GeneralTab: View {
     }
 
     private func applyDomains() {
-        let label = /^[a-z0-9-]+$/
         let tld = domains.tld.lowercased().trimmingCharacters(in: .whitespaces)
-        let aliases = domains.aliases.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != tld }
-        guard ([tld] + aliases).allSatisfy({ $0.wholeMatch(of: label) != nil }) else {
-            model.error = "A TLD can have only letters, digits and hyphens, for example test or internal."
-            return
-        }
+        let aliases = Corral.tldList(domains.aliases).filter { $0 != tld }
+        if let problem = Corral.domainProblem(tld, aliases) { model.error = problem; return }
         model.run("Changing domains") { c in
             c.config.tld = tld
             c.config.aliases = aliases
@@ -555,8 +551,7 @@ struct PHPTab: View {
 @MainActor
 final class PHPSettings: ObservableObject {
     /// php.ini keys with a field. upload_max_filesize also sets post_max_size.
-    nonisolated static let keys = ["memory_limit", "upload_max_filesize", "max_execution_time", "max_input_vars", "display_errors",
-                                   "error_reporting", "date.timezone", "opcache.enable", "output_buffering"]
+    nonisolated static let keys = Corral.iniKeys
 
     @Published var version: String?
     @Published var ini: [String: String] = [:]
@@ -646,7 +641,7 @@ struct PHPSettingsSections: View {
 
     private func apply() {
         var values = settings.ini.filter { !$0.value.isEmpty }
-        if let upload = values["upload_max_filesize"] { values["post_max_size"] = upload } // a smaller post_max_size would cap uploads
+        if let upload = values["upload_max_filesize"] { values.merge(Corral.iniChange("upload_max_filesize", upload)) { $1 } }
         if let tz = values["date.timezone"], TimeZone(identifier: tz) == nil {
             model.error = "\(tz) is not a time zone. Use a name such as Europe/Stockholm."
             return

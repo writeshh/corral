@@ -1,114 +1,8 @@
 import AppKit
+import ServiceManagement
 
 enum CLI {
-    static let usage = """
-    Corral: local PHP sites on .<tld>, Herd-style.
-
-      install | uninstall          one-time system setup (resolver, loopback alias, pf 80/443 redirect)
-      takeover | handback          send .test to Corral, or give it back to Herd
-      migrate:herd [--dry-run]     move from Herd in one step: copy its sites, PHP versions, php.ini values
-                   [--yes]         and proxies, quit Herd, take over .test, then check every site
-      migrate:herd --undo          give .test back to Herd. Herd's own files never change.
-      import:herd                  only copy the Herd settings (the first part of migrate:herd)
-      uninstall:herd [--dry-run] [--yes] [--remove-ca] [--include-services]
-                                   remove Herd after a move: its helper, sudoers file, shell lines and settings.
-                                   Herd.app and its folder go to the Trash. Shows the list and asks first.
-      start | stop | restart       nginx, dnsmasq, php-fpm
-      status                       service state
-      park [dir] | forget [dir]    serve every subfolder of dir as <folder>.<tld>
-      link [name] | unlink [name]  serve the current folder as <name>.<tld>, with the PHP version, HTTPS, and database of its .corral.json
-      proxy <name> <url>           serve a dev server as <name>.<tld>, for example
-                                   corral proxy shop http://shop.localhost:1355
-      unproxy <name>               remove a proxy site
-      run [--name n] [--port p] <command>
-                                   run a dev server and serve it at https://<folder>.<tld> until it stops,
-                                   for example corral run npm run dev. Corral picks a free port and sets PORT.
-                                   Use --port for servers that ignore PORT, such as Vite.
-      init                         write the PHP version, HTTPS, and database of the site in the current folder to
-                                   its .corral.json. Commit the file. On a clone, `corral link` applies it.
-      dev [site] | dev:stop [site] start or stop the "dev" command of a site's .corral.json in the background
-      dev:list                     list the sites with a dev command, when it starts, and if it runs
-      dev:when <corral|visit|manual> [site]
-                                   when dev commands start: with Corral, on the first request (then stop after
-                                   30 minutes without requests, while the menu bar app runs), or manually.
-                                   Without a site: for all sites. corral dev:when default <site> removes a site's choice.
-      sites                        list sites
-      parked | links | proxies     list the parked folders, the linked folders, or the proxy sites
-      which [folder]               the site that serves a folder (the current folder by default), with its document root
-      which-php [site]             the php binary of a site
-      site:env [list] | site:env get <KEY> | site:env set <KEY> <value> | site:env unset <KEY>
-                                   read or change the .env file of the site in the current folder
-      check                        request every PHP site and name the cause of each error (database, composer, …)
-      secure [site] | unsecure [site]
-      secured                      list secured sites with the expiry date of each certificate
-      use <ver>                    set the global PHP version
-      isolate <ver> [site] | unisolate [site]
-      php:list                     installed PHP versions (Corral builds only)
-      php:install <ver>            download a static PHP build, for example 8.4
-      php:uninstall <ver>          remove a PHP version that Corral installed
-      php:update [ver|all]         install the newest build of a PHP version (all by default)
-      ini [ver]                    open php.ini of a version (the PHP of the site in the current folder by default)
-                                   in $VISUAL or $EDITOR, else in the default app
-      xdebug [on|off] [--mode m] [--host h] [--port n] [--start yes|trigger] [--profile on|off] [--detect on|off]
-                                   debug pool: a second php-fpm with Xdebug. A request goes to it only
-                                   with an XDEBUG_SESSION or XDEBUG_TRIGGER cookie or query argument.
-      profile <url>                request a URL with an XDEBUG_PROFILE cookie and print the cachegrind file it wrote
-      profiles                     list profiler files. Corral deletes them after 7 days, and the oldest above 1 GB.
-      queries [on|off]             record the SQL queries, HTTP calls, cache and queue events of Laravel and
-                                   WordPress requests for Insights > Requests
-      queries:list [n]             print what the newest n requests recorded (default 1)
-      queries:watch                print each new request as it is recorded, until Ctrl-C. With --json: one JSON line each.
-      queries:analyze [n]          name N+1 queries, duplicate queries, slow queries (100 ms) and slow HTTP calls (1 s)
-                                   in the newest n requests (default 20)
-      wp:defaults [--user u] [--password p] [--email e] [--locale l] [--prefix p]
-                                   the admin user, password, email, locale and table prefix of wp:setup
-      wp:import <dump> [name]      import a SQL dump (.sql or .sql.gz) into the site's database, then replace
-                                   the old address with https://<name>.<tld>. Needs wp-config.php.
-      wp:setup [name]              set up WordPress in the current folder: database, core, config, HTTPS,
-                                   debug settings. Uses Corral's wp and php.
-      laravel:setup [name] [--seed]  set up a cloned Laravel project: composer, .env, key, database,
-                                   migrations, npm build, HTTPS. Uses Corral's composer and php.
-      new <name> [options]         create a Laravel project with `laravel new` in the parked folder (the current
-                                   folder if it is parked), then serve it at https://<name>.<tld>. Options go to
-                                   the installer. Corral adds --no-boost unless you pass --boost.
-      mail [inbox] [--to t] [--from f] [--subject s]
-                                   list caught mail, newest first (the menu bar app catches it on 127.0.0.1:2525).
-                                   The filters match a part of the header, in any case. Numbers stay as in the full list.
-      mail:show [n] [--format raw|text|html|json] | mail:links [n]
-                                   print message n (1 = newest) as raw .eml, its text or HTML part, or JSON; or only its links
-      mail:latest [inbox] [filters] [--format f]   print the newest message that matches, like mail:show
-      mail:delete <n>              delete message n
-      mail:wait [inbox] [--timeout s]  wait for the next mail (60 s by default) and print it as in `mail`
-      mail:attachments [n] [folder]    save the attachments of message n (1 = newest) to the folder (current by default)
-      mail:use [name]              send the site's mail to Corral (Laravel: .env, WordPress: a mu-plugin)
-      mail:clear                   delete all caught mail
-      tinker [site]                run php artisan tinker with the site's PHP version
-      edit [site]                  open the site folder (the current folder by default) in $VISUAL or $EDITOR
-      debug <script> [args]        run a PHP script with Xdebug and the PHP version of the site in the current
-                                   folder, for example corral debug artisan migrate
-      coverage <script> [args]     the same with xdebug.mode=coverage, for example corral coverage vendor/bin/pest --coverage
-      share [site] [--with cloudflared|ngrok|expose]
-                                   share a site on a public URL through a tunnel tool that you install.
-                                   Without --with, Corral uses the first of these in PATH.
-      db [name]                    open a database in the app for mysql:// links, for example TablePlus.
-                                   Without a name: the database of the site in the current folder (.env or wp-config.php)
-      db:list                      list the databases on the MySQL server of db:config
-      db:config [--host h] [--port p] [--user u] [--password p]
-                                   the MySQL server of the db commands, wp:setup and laravel:setup
-                                   (default 127.0.0.1, port 3306, user root, no password)
-      db:create [name] | db:drop [name] [--yes]
-                                   create or drop a database. db:drop asks first.
-      mcp                          run an MCP server on stdin and stdout for coding agents, for example
-                                   claude mcp add corral -- corral mcp
-      tools                        versions of composer, wp, and laravel
-      tools:update [name]          update composer, wp, or laravel (all by default). laravel:update is the same for laravel.
-      open [site]
-      trust                        trust the local CA in your login keychain
-      update                       install the newest release from GitHub
-
-    Add --json to status, sites, secured, php:list, queries:watch or queries:analyze for output that scripts can read.
-    Run with no arguments to launch the menu bar app.
-    """
+    static var usage: String { CommandInfo.usage }
 
     static let jsonCommands: Set<String> = ["status", "start", "restart", "sites", "secured", "php:list", "queries:watch", "queries:analyze"]
 
@@ -385,9 +279,7 @@ enum CLI {
                     throw CorralError("Usage: corral site:env [list] | get <KEY> | set <KEY> <value> | unset <KEY>")
                 }
             case "ini":
-                let installed = corral.phpVersions()
-                let v = arg1 ?? corral.site(containing: cwd).flatMap { corral.php(for: $0, installed) } ?? corral.globalPHP(installed)
-                guard let v, let fpm = installed[v] else { throw CorralError("PHP \(arg1 ?? "") is not installed. Run corral php:list.") }
+                let (v, fpm) = try phpVersion(corral, arg1, cwd)
                 let ini = corral.iniPath(v, fpm)
                 print(ini)
                 let env = ProcessInfo.processInfo.environment
@@ -586,6 +478,67 @@ enum CLI {
                 }
                 if mysql != corral.config.mysql { corral.config.mysql = mysql; try corral.save() }
                 print("host \(mysql.host), port \(mysql.port), user \(mysql.user), \(mysql.password.isEmpty ? "no password" : "password set")")
+            case "tld":
+                let (rest, opts) = try options(Array(args.dropFirst()), ["extra"])
+                if !rest.isEmpty || opts["extra"] != nil {
+                    let tld = (rest.first ?? corral.config.tld).lowercased()
+                    let extra = opts["extra"].map(Corral.tldList) ?? corral.config.aliases
+                    if let problem = Corral.domainProblem(tld, extra) { throw CorralError(problem) }
+                    (corral.config.tld, corral.config.aliases) = (tld, extra.filter { $0 != tld })
+                    try corral.apply()
+                    if !corral.isInstalled { try corral.install() }
+                }
+                print("main TLD \(corral.config.tld), extra TLDs \(corral.config.aliases.isEmpty ? "none" : corral.config.aliases.joined(separator: ", "))")
+            case "ini:get":
+                let (rest, opts) = try options(Array(args.dropFirst()), ["php"])
+                let (v, fpm) = try phpVersion(corral, opts["php"], cwd)
+                let text = (try? String(contentsOfFile: corral.iniPath(v, fpm), encoding: .utf8)) ?? ""
+                if let key = rest.first {
+                    guard let value = Corral.iniValue(text, key) else { throw CorralError("php.ini of PHP \(v) does not set \(key).") }
+                    print(value)
+                } else {
+                    for key in Corral.iniKeys { print("\(key) = \(Corral.iniValue(text, key) ?? "")") }
+                }
+            case "ini:set":
+                let (rest, opts) = try options(Array(args.dropFirst()), ["php"])
+                guard rest.count == 2 else { throw CorralError("Usage: corral ini:set <key> <value> [--php ver]") }
+                let (key, value) = (rest[0], rest[1])
+                let (v, _) = try phpVersion(corral, opts["php"], cwd)
+                try corral.savePHPSettings(v, ini: Corral.iniChange(key, value), pool: corral.config.fpm[v] ?? FpmPool())
+                print("PHP \(v): \(key) = \(value)")
+            case "fpm":
+                let (_, opts) = try options(Array(args.dropFirst()), ["php", "pm", "max-children", "timeout", "slowlog"])
+                let (v, _) = try phpVersion(corral, opts["php"], cwd)
+                var pool = corral.config.fpm[v] ?? FpmPool()
+                if let pm = opts["pm"] {
+                    guard ["dynamic", "ondemand", "static"].contains(pm) else { throw CorralError("Use --pm dynamic, ondemand or static.") }
+                    pool.pm = pm
+                }
+                for (key, path) in [("max-children", \FpmPool.maxChildren), ("timeout", \.requestTerminateTimeout), ("slowlog", \.slowlogTimeout)] {
+                    guard let text = opts[key] else { continue }
+                    guard let n = Int(text), n >= (key == "max-children" ? 1 : 0) else { throw CorralError("--\(key) needs a number\(key == "max-children" ? " from 1" : "").") }
+                    pool[keyPath: path] = n
+                }
+                if pool != (corral.config.fpm[v] ?? FpmPool()) { try corral.savePHPSettings(v, ini: [:], pool: pool) }
+                print("PHP \(v): process manager \(pool.pm), maximum processes \(pool.maxChildren), request timeout \(pool.requestTerminateTimeout) s, slow log \(pool.slowlogTimeout) s")
+            case "dumps":
+                if let on = try onOff(arg1, "corral dumps [on|off]") { corral.config.dumps = on; try corral.apply() }
+                print("Dumps go to \(corral.config.dumps ? "Insights > Dumps (while the menu bar app runs)" : "the page").")
+            case "mail:catch":
+                if let on = try onOff(arg1, "corral mail:catch [on|off]") { corral.config.mail = on; try corral.save() }
+                print("Mail catching \(corral.config.mail ? "on: the menu bar app receives mail on 127.0.0.1:2525" : "off").")
+            case "app":
+                let (_, opts) = try options(Array(args.dropFirst()), ["login", "dock", "auto-update"])
+                let defaults = appDefaults
+                for (option, key) in [("dock", "showInDock"), ("auto-update", "autoUpdate")] {
+                    if let on = try onOff(opts[option], "corral app --\(option) on|off") { defaults.set(on, forKey: key) }
+                }
+                if let on = try onOff(opts["login"], "corral app --login on|off") {
+                    guard Bundle.main.bundleIdentifier == appID else { throw CorralError("Run the corral command of Corral.app to change the login item.") }
+                    try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+                }
+                let login = SMAppService.mainApp.status == .enabled ? "on" : SMAppService.mainApp.status == .requiresApproval ? "needs approval in System Settings" : "off"
+                print("open at login \(login), show in Dock \(defaults.bool(forKey: "showInDock") ? "on" : "off"), install updates automatically \(defaults.object(forKey: "autoUpdate") as? Bool ?? true ? "on" : "off")")
             case "debug", "coverage":
                 var rest = Array(args.dropFirst())
                 if rest.first == "php" { rest.removeFirst() }
@@ -1169,6 +1122,25 @@ enum CLI {
         execv(argv[0], argv.map { strdup($0) } + [nil])
         throw CorralError("Cannot run \(argv[0]): \(String(cString: strerror(errno)))")
     }
+
+    /// The PHP version that a command acts on: the one given, else the site's in the current folder, else the global one.
+    static func phpVersion(_ corral: Corral, _ given: String?, _ cwd: String) throws -> (String, String) {
+        let installed = corral.phpVersions()
+        let v = given ?? corral.site(containing: cwd).flatMap { corral.php(for: $0, installed) } ?? corral.globalPHP(installed)
+        guard let v, let fpm = installed[v] else { throw CorralError("PHP \(given ?? "") is not installed. Run corral php:list.") }
+        return (v, fpm)
+    }
+
+    /// nil for no word, true for on, false for off.
+    static func onOff(_ word: String?, _ usage: String) throws -> Bool? {
+        guard let word else { return nil }
+        guard word == "on" || word == "off" else { throw CorralError("Usage: \(usage)") }
+        return word == "on"
+    }
+
+    /// The preferences of the menu bar app (Dock, automatic updates), also from a corral command outside the app.
+    static let appID = "dev.corral.app"
+    static var appDefaults: UserDefaults { Bundle.main.bundleIdentifier == appID ? .standard : UserDefaults(suiteName: appID)! }
 
     /// Runs a command in the current folder with the terminal attached, so the user sees its output.
     static func runLive(_ argv: [String]) throws {

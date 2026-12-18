@@ -1533,3 +1533,34 @@ import Testing
     #expect(c.site(containing: tmp + "/link/shop")?.name == "shop")
     #expect(c.site(containing: tmp + "/real/shopping") == nil)
 }
+
+@Test func commandListMatchesTheCLI() throws {
+    // Every command of CLI.run has a row, and every row names a real command. laravel:update is in the tools:update row.
+    let source = try String(contentsOfFile: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../Sources/Corral/CLI.swift").standardized.path, encoding: .utf8)
+    let handled = Set(source.matches(of: /\n            case ((?:"[^"]+"(?:, )?)+):/).flatMap { m in
+        m.1.matches(of: /"([^"]+)"/).map { String($0.1) }
+    })
+    let listed = Set(CommandInfo.all.flatMap(\.names))
+    #expect(handled.subtracting(listed) == ["laravel:update"])
+    #expect(listed.subtracting(handled).isEmpty)
+
+    // Each example runs in the place of its own row, and the help text has every row.
+    for c in CommandInfo.all where c.example.hasPrefix("corral ") {
+        #expect(CommandInfo.info(for: c.example)?.place == c.place, "\(c.example)")
+        #expect(CLI.usage.contains(c.syntax))
+    }
+    #expect(CommandInfo.info(for: "corral db:drop shop")?.place == .terminal) // it asks a question
+    #expect(CommandInfo.info(for: "ls -la") == nil && CommandInfo.name(of: "corral") == "help")
+    #expect(CommandInfo.askFirst.isSubset(of: listed))
+    #expect(CommandInfo.wrapped("aa bb cc", 5) == ["aa bb", "cc"])
+}
+
+@Test func settingsCommandHelpers() throws {
+    #expect(try CLI.onOff(nil, "") == nil && CLI.onOff("on", "") == true && CLI.onOff("off", "") == false)
+    #expect(throws: CorralError.self) { try CLI.onOff("yes", "") }
+    #expect(Corral.iniChange("upload_max_filesize", "1G") == ["upload_max_filesize": "1G", "post_max_size": "1G"])
+    #expect(Corral.iniChange("memory_limit", "1G") == ["memory_limit": "1G"])
+    #expect(Corral.tldList(" Internal, ,local ") == ["internal", "local"])
+    #expect(Corral.domainProblem("test", ["internal"]) == nil && Corral.domainProblem("te st", []) != nil)
+}

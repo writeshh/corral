@@ -8,6 +8,8 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Every setting of the app now has a command: `corral tld` (main and extra TLDs), `corral ini:get` and `corral ini:set` (php.ini values), `corral fpm` (the PHP-FPM pool), `corral dumps`, `corral mail:catch`, and `corral app` (open at login, show in the Dock, install updates automatically).
+- `corral help` shows the commands in groups, such as Setup, Sites, PHP, and Databases.
 - `corral db:config` sets the MySQL host, port, user, and password. The `db` commands, `wp:setup`, `laravel:setup`, the panel's setup actions, and `corral link` (for the database of `.corral.json`) use them. Before, Corral always used `127.0.0.1`, port 3306, user `root`, with no password.
 - Settings > Tools has a MySQL section with the same host, port, user, and password as `corral db:config`.
 - `corral check` tells you when the pf redirect to nginx is off, for example after a VPN or Docker app sets `skip on lo0`, and gives the command that fixes it.
