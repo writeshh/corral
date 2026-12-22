@@ -102,6 +102,7 @@ struct Snapshot: Sendable {
     var missing: [String] = []             // TLDs that do not resolve to Corral yet
     var herdFound = false
     var dumps = false
+    var directoryListing = false
     var queries = false
     var wordpress = WordPressDefaults()
     var mysql = MySQLSettings()
@@ -123,7 +124,7 @@ struct Snapshot: Sendable {
             let shortPath = s.path.hasPrefix(tilde) ? "~" + s.path.dropFirst(tilde.count) : s.path
             let version = s.proxy == nil ? c.php(for: s, php) : nil
             let kind = Kind(s)
-            return Row(site: s, host: c.host(s), url: c.url(s),
+            return Row(site: s, host: Corral.readableHost(c.host(s)), url: c.url(s),
                        detail: s.proxy == nil ? shortPath : "Proxy to \(s.path)",
                        php: version, secured: c.isSecured(s), isolated: c.config.isolated[s.name], kind: kind, version: kind.version(at: s.path),
                        devRunning: s.overrides.dev != nil && c.isDevRunning(s.name), devStart: c.devStart(s), devOwn: c.config.devStartSites[s.name] != nil)
@@ -137,6 +138,7 @@ struct Snapshot: Sendable {
         tld = c.config.tld
         herdFound = Corral.herdFound
         dumps = c.config.dumps
+        directoryListing = c.config.directoryListing
         queries = c.config.queries
         wordpress = c.config.wordpress
         mysql = c.config.mysql

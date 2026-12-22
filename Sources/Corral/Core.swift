@@ -8,6 +8,9 @@ struct Config: Codable, Equatable {
     var parked: [String] = []
     var links: [String: String] = [:]    // site name -> directory
     var secured: Set<String> = []
+    var ownCerts: Set<String> = []       // secured sites with a certificate that the user gave. Corral does not renew these.
+    var directoryListing = false         // list the files of a folder without an index file
+    var loopback = Corral.defaultLoopback // the address of every site. See setLoopback.
     var isolated: [String: String] = [:] // site name -> PHP version
     var proxies: [String: String] = [:]  // site name -> upstream URL
     var fpm: [String: FpmPool] = [:]     // PHP version -> pool settings, when not the defaults
@@ -34,6 +37,10 @@ struct Config: Codable, Equatable {
         parked = try c.decodeIfPresent([String].self, forKey: .parked) ?? d.parked
         links = try c.decodeIfPresent([String: String].self, forKey: .links) ?? d.links
         secured = try c.decodeIfPresent(Set<String>.self, forKey: .secured) ?? d.secured
+        ownCerts = try c.decodeIfPresent(Set<String>.self, forKey: .ownCerts) ?? d.ownCerts
+        directoryListing = try c.decodeIfPresent(Bool.self, forKey: .directoryListing) ?? d.directoryListing
+        // The address goes into scripts that run as root, so a bad value in config.json never gets there.
+        loopback = try c.decodeIfPresent(String.self, forKey: .loopback).flatMap { Corral.loopbackProblem($0) == nil ? $0 : nil } ?? d.loopback
         isolated = try c.decodeIfPresent([String: String].self, forKey: .isolated) ?? d.isolated
         proxies = try c.decodeIfPresent([String: String].self, forKey: .proxies) ?? d.proxies
         fpm = try c.decodeIfPresent([String: FpmPool].self, forKey: .fpm) ?? d.fpm
@@ -221,7 +228,7 @@ struct CorralError: LocalizedError {
 /// Root is only used once by `install()` (resolver file + loopback alias + pf redirect).
 // @unchecked: the menu bar app calls Corral only from Model's serial work queue. The CLI is single-threaded.
 final class Corral: @unchecked Sendable {
-    static let loopback = "127.0.0.2", httpPort = 8180, httpsPort = 8543, dnsPort = 53535
+    static let defaultLoopback = "127.0.0.2", httpPort = 8180, httpsPort = 8543, dnsPort = 53535
     static let dumpPort = 9912 // Symfony VarDumper's server port, the default of `php artisan dump-server`
     static let daemonLabel = "dev.corral.network"
 
@@ -278,9 +285,20 @@ final class Corral: @unchecked Sendable {
     // MARK: Sites
 
     /// Folder name -> host label. Keeps dots like Herd and Valet, so "crm.pigment" serves crm.pigment.<tld>.
+    /// Other letters get the encoding that browsers use for them: "blåbär" becomes xn--blbr-noae.
     static func slug(_ s: String) -> String {
-        let mapped = s.lowercased().map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == ".") ? $0 : "-" }
-        return String(mapped).trimmingCharacters(in: CharacterSet(charactersIn: "-."))
+        func label(_ keep: (Character) -> Bool) -> String {
+            String(s.precomposedStringWithCanonicalMapping.lowercased().map { ($0.isLetter || $0.isNumber) && keep($0) || $0 == "." ? $0 : "-" })
+                .trimmingCharacters(in: CharacterSet(charactersIn: "-."))
+        }
+        let name = label { _ in true }
+        if name.allSatisfy(\.isASCII) { return name }
+        return URL(string: "http://\(name)")?.host ?? label(\.isASCII) // nil: a character that no host name can have
+    }
+
+    /// A host name for display: xn--blbr-noae.test as blåbär.test.
+    static func readableHost(_ host: String) -> String {
+        host.contains("xn--") ? URLComponents(string: "http://" + host)?.host ?? host : host
     }
 
     func sites() -> [Site] {
@@ -861,6 +879,7 @@ final class Corral: @unchecked Sendable {
                 root "\(site.docroot)";
                 index index.php index.html;
                 charset utf-8;
+                \(config.directoryListing ? "autoindex on;" : "")
         \(site.isWordPress ? Self.wordPressRules : "")
         \(site.isMagento ? Self.magentoRules : "")
                 \(site.overrides.nginx ?? "")
@@ -1199,7 +1218,7 @@ final class Corral: @unchecked Sendable {
         bind-interfaces
         no-resolv
         no-hosts
-        address=/\(dnsNames(sites).joined(separator: "/"))/\(Self.loopback)
+        address=/\(dnsNames(sites).joined(separator: "/"))/\(config.loopback)
         pid-file=\(run)/dnsmasq.pid
 
         """
@@ -1332,7 +1351,7 @@ final class Corral: @unchecked Sendable {
     /// ponytail: runs on `corral start` only. Add a daily timer if Corral ever runs for months without a restart.
     @discardableResult
     func renewCertificates(within days: Int = 30) throws -> [String] {
-        let due = sites().filter { isSecured($0) && (certNeedsRenewal(certPath($0), days: days) || certNamesChanged($0)) }
+        let due = sites().filter { !hasOwnCert($0) && isSecured($0) && (certNeedsRenewal(certPath($0), days: days) || certNamesChanged($0)) }
         guard !due.isEmpty else { return [] }
         try ensureCA()
         for site in due { try makeCert(hostnames(site)) }
@@ -1344,14 +1363,69 @@ final class Corral: @unchecked Sendable {
             if try ensureCA() { try trustCA() }
             try makeCert(hostnames(site))
             config.secured.insert(site.name)
+            config.ownCerts.remove(site.name)
         } else {
             config.secured.remove(site.name)
+            config.ownCerts.remove(site.name)
             for ext in ["crt", "key", "csr", "ext"] { try? FileManager.default.removeItem(atPath: "\(certs)/\(host(site)).\(ext)") }
         }
         try apply()
     }
 
+    /// The site uses a certificate that the user gave. After a TLD change its file is gone, and the site gets one from Corral.
+    func hasOwnCert(_ site: Site) -> Bool {
+        config.ownCerts.contains(site.name) && FileManager.default.fileExists(atPath: certPath(site))
+    }
+
+    /// Serves a site with the user's own certificate, for example from mkcert or a company CA. Corral copies the PEM files.
+    /// `key` can be the same file as `cert`. Returns a warning when the certificate is not for the site's name.
+    func useCertificate(_ site: Site, cert: String, key: String) throws -> String? {
+        let openssl = "/usr/bin/openssl", empty = ["-passin", "pass:"] // no prompt for a key with a password
+        guard let of = try? sh(openssl, ["x509", "-in", cert, "-noout", "-pubkey"]) else { throw CorralError("\(cert) is not a PEM certificate.") }
+        guard let from = try? sh(openssl, ["pkey", "-in", key, "-pubout"] + empty) else { throw CorralError("\(key) is not a PEM key without a password.") }
+        guard of == from else { throw CorralError("The key \(key) does not belong to the certificate \(cert).") }
+        try mkdirs(certs)
+        // Read both before the first write: a file of the site itself can be the source.
+        let files = try [("crt", Data(contentsOf: URL(fileURLWithPath: cert))), ("key", Data(contentsOf: URL(fileURLWithPath: key)))]
+        for (ext, data) in files {
+            let file = "\(certs)/\(host(site)).\(ext)"
+            try data.write(to: URL(fileURLWithPath: file), options: .atomic)
+            chmod(file, 0o600)
+        }
+        config.secured.insert(site.name)
+        config.ownCerts.insert(site.name)
+        try apply()
+        let text = (try? sh(openssl, ["x509", "-in", certPath(site), "-noout", "-text"])) ?? ""
+        return Self.certificate(text, covers: host(site)) ? nil : "The certificate is not for \(host(site)). Browsers show a warning."
+    }
+
+    /// Browsers read only the DNS names in the certificate, not its CN. "*" stands for one label. `text` is from openssl x509 -text.
+    static func certificate(_ text: String, covers host: String) -> Bool {
+        let names = text.matches(of: /DNS:([^\s,]+)/).map { $0.1.lowercased() }
+        return names.contains(host) || names.contains("*" + host.drop { $0 != "." })
+    }
+
     // MARK: One-time system setup (the only part that needs root)
+
+    /// Why Corral cannot use the address, or nil. Only private addresses: the setup adds the address to lo0, and a public one
+    /// would hide a real server. 127.0.0.1 is out, because `uninstall` removes the address again.
+    static func loopbackProblem(_ address: String) -> String? {
+        let parts = address.split(separator: ".", omittingEmptySubsequences: false).compactMap { part in UInt8(part).flatMap { String($0) == part ? $0 : nil } }
+        guard parts.count == 4, address.filter({ $0 == "." }).count == 3 else { return "\(address) is not an IPv4 address." }
+        if address == "127.0.0.1" { return "127.0.0.1 belongs to macOS. Use another address, for example \(defaultLoopback) or 10.200.10.1." }
+        let ok = parts[0] == 127 || parts[0] == 10 || (parts[0] == 172 && (16...31).contains(parts[1])) || (parts[0] == 192 && parts[1] == 168)
+        return ok && !(parts[3] == 0 || parts[3] == 255) ? nil : "Use a private address, for example \(defaultLoopback) or 10.200.10.1."
+    }
+
+    /// Moves every site to another address, for example one that a container can also reach. It asks for the password once.
+    func setLoopback(_ address: String) throws {
+        if let problem = Self.loopbackProblem(address) { throw CorralError(problem) }
+        let old = config.loopback
+        guard address != old else { return }
+        config.loopback = address
+        do { try runAsAdmin("/sbin/ifconfig lo0 -alias \(old) 2>/dev/null || true\n" + installScript()) } catch { config.loopback = old; throw error }
+        try apply()
+    }
 
     /// True when the resolver file sends the domain to Corral's dnsmasq (and not, for example, to Herd's).
     static func resolverIsCorral(_ path: String) -> Bool {
@@ -1406,8 +1480,8 @@ final class Corral: @unchecked Sendable {
 
     func installScript() throws -> String {
         let boot = """
-        /sbin/ifconfig lo0 alias \(Self.loopback) up
-        printf 'rdr pass on lo0 inet proto tcp from any to \(Self.loopback) port 80 -> 127.0.0.1 port \(Self.httpPort)\\nrdr pass on lo0 inet proto tcp from any to \(Self.loopback) port 443 -> 127.0.0.1 port \(Self.httpsPort)\\n' | /sbin/pfctl -a com.apple/corral -f -
+        /sbin/ifconfig lo0 alias \(config.loopback)\(config.loopback.hasPrefix("127.") ? "" : " netmask 255.255.255.255") up
+        printf 'rdr pass on lo0 inet proto tcp from any to \(config.loopback) port 80 -> 127.0.0.1 port \(Self.httpPort)\\nrdr pass on lo0 inet proto tcp from any to \(config.loopback) port 443 -> 127.0.0.1 port \(Self.httpsPort)\\n' | /sbin/pfctl -a com.apple/corral -f -
         /sbin/pfctl -E
         """
         let plist: [String: Any] = ["Label": Self.daemonLabel, "ProgramArguments": ["/bin/sh", "-c", boot], "RunAtLoad": true]
@@ -1435,7 +1509,7 @@ final class Corral: @unchecked Sendable {
         rm -f /Library/LaunchDaemons/\(Self.daemonLabel).plist
         for f in /etc/resolver/*; do grep -q 'port \(Self.dnsPort)' "$f" 2>/dev/null && rm -f "$f"; done
         /sbin/pfctl -a com.apple/corral -F all 2>/dev/null || true
-        /sbin/ifconfig lo0 -alias \(Self.loopback) 2>/dev/null || true
+        /sbin/ifconfig lo0 -alias \(config.loopback) 2>/dev/null || true
         """
     }
 
@@ -1651,13 +1725,13 @@ final class Corral: @unchecked Sendable {
         }
     }
 
-    /// True when nothing answers on 127.0.0.2:80, so pf does not send the browser's requests to nginx. VPN and Docker
+    /// True when nothing answers on port 80 of the loopback address, so pf does not send the browser's requests to nginx. VPN and Docker
     /// apps can load pf rules with `set skip on lo0`, which turns off Corral's redirect. curl exit 7 is a refused
     /// connection. A firewall that drops the packets gives a timeout instead, so it does not count.
-    static func redirectIsOff() -> Bool {
+    func redirectIsOff() -> Bool {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-        p.arguments = ["-s", "-o", "/dev/null", "--connect-timeout", "3", "http://\(loopback)/"]
+        p.arguments = ["-s", "-o", "/dev/null", "--connect-timeout", "3", "http://\(config.loopback)/"]
         (p.standardOutput, p.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
         guard (try? p.run()) != nil else { return false }
         p.waitUntilExit()
@@ -1673,7 +1747,7 @@ final class Corral: @unchecked Sendable {
         let body = FileManager.default.temporaryDirectory.appendingPathComponent("corral-check-\(UUID().uuidString)").path
         defer { try? FileManager.default.removeItem(atPath: body) }
         let status = (try? sh("/usr/bin/curl", ["-sk", "--max-time", "\(timeout)", "-o", body, "-w", "%{http_code}",
-                                                "--connect-to", "\(host):\(port):\(Self.loopback):\(port)", url(site).absoluteString])) ?? "000"
+                                                "--connect-to", "\(host):\(port):\(config.loopback):\(port)", url(site).absoluteString])) ?? "000"
         var text = (try? String(contentsOfFile: body, encoding: .utf8)) ?? ""
         if let log, let h = FileHandle(forReadingAtPath: log) {
             try? h.seek(toOffset: logStart)

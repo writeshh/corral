@@ -422,6 +422,12 @@ struct GeneralTab: View {
             } header: {
                 Text("Domains")
             }
+            Card {
+                ToggleRow("List the files of a folder", help: "A folder without an index file shows its files. Off, it gives the error 403.", isOn: Binding(
+                    get: { model.snap.directoryListing },
+                    set: { on in model.run("Saving") { c in c.config.directoryListing = on; try c.apply() } }
+                ))
+            }
             if model.snap.herdFound { // the same rules as the switch in the panel's menu
                 Card {
                     ToggleRow("Serve .test instead of Herd", help: "Quit Herd first. Herd takes .test back while it runs.", isOn: Binding(

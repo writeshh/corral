@@ -68,7 +68,7 @@ enum CLI {
                 try corral.install()
                 if try corral.addToPath() { print("Put Corral's bin folder first in PATH in ~/.zshrc. Open a new terminal.") }
                 let names = corral.dnsNames(corral.sites()).map { "*.\($0)" }.joined(separator: ", ")
-                print("Installed. \(names) -> \(Corral.loopback), ports 80/443 -> \(Corral.httpPort)/\(Corral.httpsPort).")
+                print("Installed. \(names) -> \(corral.config.loopback), ports 80/443 -> \(Corral.httpPort)/\(Corral.httpsPort).")
             case "uninstall":
                 corral.stop()
                 try corral.runAsAdmin(corral.uninstallScript())
@@ -214,9 +214,9 @@ enum CLI {
                 return try runDevServer(corral, name: name, port: port, command: command)
             case "check":
                 guard corral.isRunning else { throw CorralError("Corral is not running. Run corral start first.") }
-                if Corral.redirectIsOff() {
+                if corral.redirectIsOff() {
                     throw CorralError("""
-                    Nothing answers on \(Corral.loopback). The pf redirect from ports 80 and 443 to nginx is off.
+                    Nothing answers on \(corral.config.loopback). The pf redirect from ports 80 and 443 to nginx is off.
                     A VPN or Docker app (for example OrbStack) can turn it off with `set skip on lo0`.
                     Run: sudo pfctl -f /etc/pf.conf
                     If the sites still do not open, run: corral install
@@ -298,8 +298,14 @@ enum CLI {
                     print("\(corral.host(s))\texpires \(expiry ?? "unknown")")
                 }
             case "secure", "unsecure":
-                let site = try corral.site(named: arg1)
-                try corral.setSecure(site, args[0] == "secure")
+                let (rest, opts) = try options(Array(args.dropFirst()), args[0] == "secure" ? ["cert", "key"] : [])
+                let site = try corral.site(named: rest.first)
+                if let cert = opts["cert"].map({ absolute($0, cwd) }) {
+                    if let warning = try corral.useCertificate(site, cert: cert, key: opts["key"].map { absolute($0, cwd) } ?? cert) { print(warning) }
+                } else {
+                    if opts["key"] != nil { throw CorralError("--key needs --cert.") }
+                    try corral.setSecure(site, args[0] == "secure")
+                }
                 print(corral.url(site).absoluteString)
             case "use":
                 guard let v = arg1, corral.phpVersions()[v] != nil else { throw CorralError("Usage: corral use <installed version>") }
@@ -478,6 +484,12 @@ enum CLI {
                     if !corral.isInstalled { try corral.install() }
                 }
                 print("main TLD \(corral.config.tld), extra TLDs \(corral.config.aliases.isEmpty ? "none" : corral.config.aliases.joined(separator: ", "))")
+            case "loopback":
+                if let arg1 { try corral.setLoopback(arg1) }
+                print(corral.config.loopback)
+            case "directory-listing":
+                if let on = try onOff(arg1, "corral directory-listing [on|off]") { corral.config.directoryListing = on; try corral.apply() }
+                print("Directory listing \(corral.config.directoryListing ? "on: a folder without an index file shows its files" : "off").")
             case "ini:get":
                 let (rest, opts) = try options(Array(args.dropFirst()), ["php"])
                 let (v, fpm) = try phpVersion(corral, opts["php"], cwd)
@@ -575,7 +587,7 @@ enum CLI {
                     throw CorralError("\(tool.map { "\($0) is not in PATH" } ?? "No tunnel tool is in PATH"). Install one: brew install cloudflared (no account needed), brew install ngrok, or composer global require exposedev/expose.")
                 }
                 print("Sharing \(corral.url(site).absoluteString) with \(use). Press Ctrl-C to stop.")
-                return try exec(["/usr/bin/env"] + shareCommand(use, host: corral.host(site), secured: corral.isSecured(site)))
+                return try exec(["/usr/bin/env"] + shareCommand(use, host: corral.host(site), secured: corral.isSecured(site), loopback: corral.config.loopback))
             case "mcp":
                 return serveMCP()
             case "db:list":
@@ -748,8 +760,8 @@ enum CLI {
     /// the site's name in the Host header, so nginx picks the site. Not nginx's own ports: some pf rules (for example
     /// from Herd) drop direct connections to them. A secured site uses HTTPS: plain HTTP only redirects.
     /// The tunnels skip the check of the local certificate, which only this Mac trusts.
-    static func shareCommand(_ tool: String, host: String, secured: Bool) -> [String] {
-        let local = secured ? "https://\(Corral.loopback):443" : "http://\(Corral.loopback):80"
+    static func shareCommand(_ tool: String, host: String, secured: Bool, loopback: String = Corral.defaultLoopback) -> [String] {
+        let local = secured ? "https://\(loopback):443" : "http://\(loopback):80"
         switch tool {
         case "cloudflared": return ["cloudflared", "tunnel", "--url", local, "--http-host-header", host] + (secured ? ["--origin-server-name", host, "--no-tls-verify"] : [])
         case "ngrok": return ["ngrok", "http", local, "--host-header", host]
