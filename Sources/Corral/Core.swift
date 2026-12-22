@@ -235,6 +235,7 @@ final class Corral: @unchecked Sendable {
     let home: String
     let brew: String
     var config = Config()
+    var drivers: [String: String] = [:] // site name -> Valet driver file. writeConfigs fills it.
     private(set) var loadError: String?
     private var loadedDate: Date? // modification date of config.json when this instance last read or wrote it
 
@@ -875,15 +876,9 @@ final class Corral: @unchecked Sendable {
                 + ["fastcgi_pass \"unix:$php_sock\";"]
             }.map { $0.joined(separator: indent)
         } ?? "fastcgi_pass \"unix:\(sock)\";"
-        return """
-                root "\(site.docroot)";
-                index index.php index.html;
-                charset utf-8;
-                \(config.directoryListing ? "autoindex on;" : "")
-        \(site.isWordPress ? Self.wordPressRules : "")
-        \(site.isMagento ? Self.magentoRules : "")
-                \(site.overrides.nginx ?? "")
-                \(watchesVisits(site) ? "access_log \"\(devVisits(site.name))\" corral_visit;" : "")
+        let driver = drivers[site.name]
+        // With a driver, PHP picks the file for every request. Without one, nginx does.
+        let route = driver == nil ? """
                 location / { try_files \(site.isStatamic ? "/static${uri}_$args.html " : "")$uri $uri/ /index.php?$query_string; }
                 location ~ /\\.(?!well-known) { deny all; }
                 # Also /update.php/selection (Drupal) and /index.php/admin (Craft, Joomla, Magento): the rest is PATH_INFO.
@@ -893,9 +888,28 @@ final class Corral: @unchecked Sendable {
                     set $path_info $fastcgi_path_info;
                     try_files $fastcgi_script_name =404;
                     fastcgi_param PATH_INFO $path_info;
+        """ : """
+                location ~ /\\.(?!well-known) { deny all; }
+                location ^~ /corral-static/ { internal; alias "/"; } # the driver names the file in X-Accel-Redirect
+                location / {
+                    fastcgi_param CORRAL_DRIVER "\(driver!)";
+                    fastcgi_param CORRAL_PATH "\(site.path)";
+                    fastcgi_param CORRAL_NAME "\(site.name)";
+                    fastcgi_param CORRAL_URI $uri;
+        """
+        return """
+                root "\(site.docroot)";
+                index index.php index.html;
+                charset utf-8;
+                \(config.directoryListing ? "autoindex on;" : "")
+        \(site.isWordPress && driver == nil ? Self.wordPressRules : "")
+        \(site.isMagento && driver == nil ? Self.magentoRules : "")
+                \(site.overrides.nginx ?? "")
+                \(watchesVisits(site) ? "access_log \"\(devVisits(site.name))\" corral_visit;" : "")
+        \(route)
                     \(pass)
                     fastcgi_index index.php;
-                    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+                    fastcgi_param SCRIPT_FILENAME \(driver == nil ? "$document_root$fastcgi_script_name" : "\"\(driverRouter)\"");
                     fastcgi_param DOCUMENT_ROOT $document_root;
                     fastcgi_param QUERY_STRING $query_string;
                     fastcgi_param REQUEST_METHOD $request_method;
@@ -996,6 +1010,8 @@ final class Corral: @unchecked Sendable {
         if let bad = sites.first(where: { $0.overridesError != nil }) {
             throw CorralError("Invalid \(bad.path)/.corral.json: \(bad.overridesError!)")
         }
+        try Self.driverRouterPHP.write(toFile: driverRouter, atomically: true, encoding: .utf8)
+        drivers = findDrivers(sites, installed).drivers
         try nginxConf(sites: sites, installed: installed).write(toFile: conf + "/nginx.conf", atomically: true, encoding: .utf8)
         try queriesPHP.write(toFile: queriesScript, atomically: true, encoding: .utf8)
         var changed = Set<String>()

@@ -487,6 +487,13 @@ enum CLI {
             case "loopback":
                 if let arg1 { try corral.setLoopback(arg1) }
                 print(corral.config.loopback)
+            case "drivers":
+                try corral.writeConfigs() // the router must exist
+                let (drivers, problems) = corral.findDrivers(corral.sites(), corral.phpVersions())
+                print("Drivers for all sites: \(corral.driversDir)")
+                for (name, file) in drivers.sorted(by: { $0.key < $1.key }) { print("\(name)\t\(file)") }
+                problems.forEach { print($0) }
+                return problems.isEmpty ? 0 : 1
             case "directory-listing":
                 if let on = try onOff(arg1, "corral directory-listing [on|off]") { corral.config.directoryListing = on; try corral.apply() }
                 print("Directory listing \(corral.config.directoryListing ? "on: a folder without an index file shows its files" : "off").")

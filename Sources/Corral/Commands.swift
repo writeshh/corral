@@ -70,6 +70,7 @@ extension CommandInfo {
             .init(syntax: "unproxy <name>", summary: "Remove a proxy site.", example: "corral unproxy shop"),
             .init(syntax: "secure [site] [--cert file] [--key file] | unsecure [site]", summary: "Serve a site over HTTPS, or stop. The site of the current folder by default. --cert uses your own PEM certificate, and --key its key if that is another file.", example: "corral secure shop"),
             .init(syntax: "secured", summary: "List the secured sites with the expiry date of each certificate. Renews the certificates that expire soon.", example: "corral secured"),
+            .init(syntax: "drivers", summary: "The sites that use a custom Valet driver: LocalValetDriver.php in the site folder, or a <Name>ValetDriver.php in the Drivers folder of Corral.", example: "corral drivers"),
             .init(syntax: "directory-listing [on|off]", summary: "Show the files of a folder that has no index file (default off).", example: "corral directory-listing on"),
             .init(syntax: "init", summary: "Write the PHP version, HTTPS, and database of the site in the current folder to its .corral.json. On a clone, corral link applies it.", example: "corral init", place: .terminal),
             .init(syntax: "which [folder] | which-php [site]", summary: "The site that serves a folder, with its document root. which-php: the php binary of a site.", example: "corral which", place: .terminal),

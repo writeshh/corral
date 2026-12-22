@@ -59,3 +59,19 @@ private func tempDir() throws -> String {
     try c.setSecure(site, false)
     #expect(!c.hasOwnCert(site) && !FileManager.default.fileExists(atPath: c.certPath(site)))
 }
+
+@Test func valetDriverConfig() throws {
+    let tmp = try tempDir()
+    defer { try? FileManager.default.removeItem(atPath: tmp) }
+    let c = Corral(home: tmp + "/home"), site = Site(name: "multi", path: tmp + "/multi"), plain = Site(name: "plain", path: tmp + "/plain")
+    for s in [site, plain] { try FileManager.default.createDirectory(atPath: s.path, withIntermediateDirectories: true) }
+    try "<?php".write(toFile: site.path + "/LocalValetDriver.php", atomically: true, encoding: .utf8)
+    c.drivers = c.findDrivers([site, plain], [:]).drivers
+    #expect(c.drivers == ["multi": site.path + "/LocalValetDriver.php"]) // no PHP run without shared drivers
+    let conf = c.nginxConf(sites: [site, plain], installed: ["8.4": "/x"])
+    #expect(conf.components(separatedBy: "fastcgi_param CORRAL_DRIVER").count == 2 && conf.contains("location ^~ /corral-static/ { internal;"))
+    #expect(conf.components(separatedBy: "try_files $uri $uri/ /index.php?$query_string;").count == 2) // the plain site keeps nginx's own rules
+    #expect(!conf.contains("autoindex on;"))
+    c.config.directoryListing = true
+    #expect(c.nginxConf(sites: [plain], installed: [:]).contains("autoindex on;"))
+}
