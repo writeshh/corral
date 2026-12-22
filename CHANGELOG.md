@@ -6,6 +6,8 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-22
+
 ### Added
 
 - PHP 8.6. Its Xdebug (3.6.0alpha1) and phpredis (6.4.0RC3) are pre-releases, because no stable version supports PHP 8.6 yet.
@@ -23,7 +25,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - A folder name with other letters keeps them: `blåbär` is now `blåbär.test`. Before, it was `bl-b-r.test`. Isolate and secure such a site again.
-- A new PHP version does not become the global version by itself. Before, a site moved to the highest installed version if you never chose a global one.
+- A new PHP version does not become the global version by itself. Before, all sites moved to the highest installed version if you never chose a global one.
 
 ### Fixed
 
@@ -357,7 +359,8 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The menu bar panel shrinks after a banner closes, and the site list text is sharp.
 - Port numbers show without a thousands separator, for example 2525.
 
-[Unreleased]: https://github.com/writeshh/corral/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/writeshh/corral/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/writeshh/corral/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/writeshh/corral/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/writeshh/corral/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/writeshh/corral/compare/v0.11.0...v0.11.1
