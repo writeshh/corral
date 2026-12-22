@@ -410,7 +410,9 @@ final class Corral: @unchecked Sendable {
     var binDir: String { home + "/bin" }
 
     // ponytail: keep in step with the matrix in .github/workflows/php.yml.
-    static let phpChoices = ["8.5", "8.4", "8.3", "8.2", "8.1"]
+    static let phpChoices = ["8.6", "8.5", "8.4", "8.3", "8.2", "8.1"]
+    /// Named in "install PHP first" messages. Not 8.6 yet: its Xdebug and phpredis are pre-releases.
+    static let recommendedPHP = "8.5"
 
     /// version ("8.5") -> php-fpm path. Only Corral's own builds count: Homebrew, Herd and other PHP installs are
     /// ignored, so every site runs a build with the same extensions and php.ini.
@@ -581,7 +583,7 @@ final class Corral: @unchecked Sendable {
     func phpCommand(for site: Site?, xdebug: [String]? = nil) throws -> [String] {
         let installed = phpVersions()
         guard let v = site.flatMap({ php(for: $0, installed) }) ?? globalPHP(installed), let fpm = installed[v] else {
-            throw CorralError("No PHP is installed. Run corral php:install \(Self.phpChoices[0]).")
+            throw CorralError("No PHP is installed. Run corral php:install \(Self.recommendedPHP).")
         }
         var options = phpOverrides().map { "\($0.0)=\($0.1)" } + (site?.overrides.php ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
         if let xdebug {
@@ -1189,7 +1191,7 @@ final class Corral: @unchecked Sendable {
         updateEditorFlag()
         try renewCertificates()
         let installed = phpVersions()
-        if installed.isEmpty { throw CorralError("No PHP found. Install it with: corral php:install \(Self.phpChoices[0])") }
+        if installed.isEmpty { throw CorralError("No PHP found. Install it with: corral php:install \(Self.recommendedPHP)") }
         for v in neededPHP(installed) where !alive("\(run)/php\(v)-fpm.pid") {
             stopOrphanWorkers(v)
             try sh(installed[v]!, ["--fpm-config", "\(conf)/php\(v)-fpm.conf"] + iniArgs(installed[v]!))

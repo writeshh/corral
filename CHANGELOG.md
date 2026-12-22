@@ -8,6 +8,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- PHP 8.6. Its Xdebug (3.6.0alpha1) and phpredis (6.4.0RC3) are pre-releases, because no stable version supports PHP 8.6 yet.
 - A click on a file in Insights opens it in your editor at the line: the source of a dump, the code that ran a query, and now also the files in log messages and stack frames. Before, only the file opened, and files in logs were plain text.
 - Settings > General > Open files in, and `corral app --editor`, choose the editor. By default, Corral uses the app that opens `.php` files.
 - Clone… in the main window (⇧⌘N) and `corral clone` clone a Git repository into the parked folder, serve it, apply its `.corral.json`, and set up a Laravel or WordPress project.

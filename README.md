@@ -183,7 +183,7 @@ imagick and mongodb are shared extensions (`imagick.so` and `mongodb.so` next to
 
 The builds do not include imap, ldap, sqlsrv, or FFI.
 
-Each build also has Xdebug 3.5.3 as a shared extension (`xdebug.so` next to `php`). PHP does not load it unless `php.ini` or a command line option asks for it.
+Each build also has Xdebug as a shared extension (`xdebug.so` next to `php`): version 3.5.3, or 3.6.0alpha1 for PHP 8.6. PHP does not load it unless `php.ini` or a command line option asks for it.
 Corral uses only its own builds. It ignores Homebrew PHP, Herd PHP, and other PHP installs.
 To make `php` in a terminal run Corral's build, put Corral's `bin` folder first in `PATH` (see the install steps).
 

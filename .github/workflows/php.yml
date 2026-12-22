@@ -30,7 +30,7 @@ jobs:
           import json, os, urllib.request
           published = json.load(open("manifest.json"))
           todo = []
-          for minor in ["8.1", "8.2", "8.3", "8.4", "8.5"]:
+          for minor in ["8.1", "8.2", "8.3", "8.4", "8.5", "8.6"]:
               with urllib.request.urlopen(f"https://www.php.net/releases/index.php?json&version={minor}") as r:
                   latest = json.load(r)["version"]
               have = published.get(minor, {}).get("version")
