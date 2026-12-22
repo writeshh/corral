@@ -22,6 +22,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - A folder name with other letters keeps them: `blåbär` is now `blåbär.test`. Before, it was `bl-b-r.test`. Isolate and secure such a site again.
+- A new PHP version does not become the global version by itself. Before, a site moved to the highest installed version if you never chose a global one.
 
 ### Fixed
 

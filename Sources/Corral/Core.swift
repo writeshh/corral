@@ -492,6 +492,8 @@ final class Corral: @unchecked Sendable {
 
         let dir = "\(phpDir)/\(minor)", tmp = dir + ".download", tarball = tmp + "/php.tar.gz"
         try? fm.removeItem(atPath: tmp)
+        // Without a choice, the highest version is the global one. A new version must not move all sites to it.
+        let global = globalPHP(phpVersions())
         try mkdirs(tmp)
         try sh("/usr/bin/curl", ["-fsSL", "\(phpSource)/\(file)", "-o", tarball])
         let actual = try sh("/usr/bin/shasum", ["-a", "256", tarball]).split(separator: " ").first.map(String.init)
@@ -511,6 +513,7 @@ final class Corral: @unchecked Sendable {
         } else {
             try Self.defaultPhpIni.write(toFile: tmp + "/php.ini", atomically: true, encoding: .utf8)
         }
+        config.php = config.php ?? global
         stopPHP(minor)
         try? fm.removeItem(atPath: dir)
         try fm.moveItem(atPath: tmp, toPath: dir)

@@ -352,6 +352,11 @@ import Testing
     #expect(c.phpVersions()["8.4"] == c.phpDir + "/8.4/php-fpm")
 
     #expect(throws: CorralError.self) { try c.installPHP("7.4") } // not in the manifest
+
+    // A newer version does not become the global one by itself.
+    try Data(#"{"8.6": {"version": "8.6.99", "file": "\#(file)", "sha256": "\#(sha)"}}"#.utf8).write(to: URL(fileURLWithPath: src + "/manifest.json"))
+    try c.installPHP("8.6")
+    #expect(c.globalPHP(c.phpVersions()) == "8.4")
 }
 
 @Test func certificateRenewal() throws {
