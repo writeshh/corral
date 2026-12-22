@@ -158,20 +158,9 @@ enum CLI {
                 try corral.apply()
             case "link":
                 let name = Corral.slug(arg1 ?? (cwd as NSString).lastPathComponent)
-                corral.config.links[name] = cwd
-                // The project values of .corral.json (see `init`): PHP version, HTTPS, database.
-                let project = Site(name: name, path: cwd).overrides
-                if let v = project.phpVersion {
-                    if corral.phpVersions()[v] != nil { corral.config.isolated[name] = v }
-                    else { print("PHP \(v) is not installed. Run: corral php:install \(v)") }
-                }
-                try corral.apply()
-                let site = try corral.site(named: name)
-                if let secure = project.secure, secure != corral.isSecured(site) { try corral.setSecure(site, secure) }
+                let (site, notes) = try corral.link(name, cwd)
                 print("\(corral.url(site).absoluteString) -> \(cwd)")
-                if let db = project.database {
-                    do { try runLive(database(corral.phpCommand(for: site), corral.config.mysql, "create", db)) } catch { print("Create the database later with: corral db:create \(db)") }
-                }
+                notes.forEach { print($0) }
             case "dev":
                 let site = try siteArgument(corral, arg1, cwd)
                 try corral.startDev(site)

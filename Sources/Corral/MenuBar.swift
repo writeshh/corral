@@ -519,8 +519,10 @@ final class Model: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let name = Corral.slug(url.lastPathComponent)
         run("Linking \(name)") { c in
-            c.config.links[name] = url.path
-            try c.apply()
+            let (site, notes) = try c.link(name, url.path)
+            guard !notes.isEmpty else { return }
+            let text = "\(c.host(site)): " + notes.joined(separator: " ")
+            Task { @MainActor in self.notice = text }
         }
     }
 }

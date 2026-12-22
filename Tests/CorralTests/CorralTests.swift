@@ -1570,3 +1570,40 @@ import Testing
     #expect(r.status == 3 && r.output == "out\nerr\n")
     #expect(CommandRunner.path.hasPrefix(Corral().binDir + ":")) // Corral's corral, php and wp come first
 }
+
+@Test func linkAppliesProject() throws {
+    let fm = FileManager.default
+    let tmp = fm.temporaryDirectory.appendingPathComponent("corral-test-\(UUID().uuidString)").path
+    defer { try? fm.removeItem(atPath: tmp) }
+    let c = Corral(home: tmp + "/home"), dir = tmp + "/shop"
+    try c.mkdirs(c.phpDir + "/8.4")
+    try c.mkdirs(dir)
+    // A stand-in for php: it answers like the database script.
+    let php = { (script: String) in
+        for bin in ["php", "php-fpm"] {
+            fm.createFile(atPath: "\(c.phpDir)/8.4/\(bin)", contents: Data("#!/bin/sh\n\(script)\n".utf8))
+            chmod("\(c.phpDir)/8.4/\(bin)", 0o755)
+        }
+    }
+    let project = { (json: String) in try json.write(toFile: dir + "/.corral.json", atomically: true, encoding: .utf8) }
+    php("echo 'Created database shop_db.'")
+
+    try project(#"{"phpVersion": "8.4", "secure": false, "database": "shop_db"}"#)
+    let linked = try c.link("shop", dir)
+    #expect(linked.site.path == dir && c.config.links["shop"] == dir && c.config.isolated["shop"] == "8.4")
+    #expect(linked.notes == ["Created database shop_db."])
+
+    // A missing PHP version and a MySQL server that is off are notes. The link stays.
+    php("echo 'MySQL: Connection refused' >&2; exit 1")
+    try project(#"{"phpVersion": "7.4", "database": "shop_db"}"#)
+    let notes = try c.link("other", dir).notes
+    #expect(notes.count == 2 && !notes[1].contains("env failed") && notes[0].contains("corral php:install 7.4") && notes[1].contains("Connection refused") && notes[1].contains("corral db:create shop_db"))
+    #expect(c.config.links["other"] == dir && c.config.isolated["other"] == nil)
+
+    // No file: nothing to say. An invalid file: an error, and no link.
+    try fm.removeItem(atPath: dir + "/.corral.json")
+    #expect(try c.link("plain", dir).notes.isEmpty)
+    try project("{")
+    #expect(throws: CorralError.self) { try c.link("broken", dir) }
+    #expect(c.config.links["broken"] == nil)
+}

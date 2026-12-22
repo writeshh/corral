@@ -6,6 +6,14 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Link Folder in the app applies the `.corral.json` of the folder, like `corral link`: the PHP version, HTTPS, and the database. A notice shows the result.
+
+### Fixed
+
+- A link to a folder with an invalid `.corral.json` is refused. Before, Corral saved the link, and then every later change failed until the file was correct.
+
 ## [0.12.0] - 2026-12-22
 
 ### Added

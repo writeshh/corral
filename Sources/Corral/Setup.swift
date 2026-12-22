@@ -84,6 +84,28 @@ extension Corral {
         for step in CLI.wpSetupSteps(name: site.name, host: host, dir: site.path, wp: config.wordpress, mysql: config.mysql) { try runStep(step, in: site.path) }
     }
 
+    /// Serves a folder as <name>.<tld> and applies the project values of its .corral.json (see `corral init`): the PHP
+    /// version, HTTPS, and the database. The notes say what else happened, for the terminal or a notice in the app.
+    /// A database that MySQL cannot create is a note, not an error: the site itself is linked.
+    func link(_ name: String, _ path: String) throws -> (site: Site, notes: [String]) {
+        let folder = Site(name: name, path: path), project = folder.overrides
+        if let error = folder.overridesError { throw CorralError("Invalid \(path)/.corral.json: \(error)") } // before a save: it would stop every later change
+        var notes: [String] = []
+        config.links[name] = path
+        if let v = project.phpVersion {
+            if phpVersions()[v] != nil { config.isolated[name] = v }
+            else { notes.append("PHP \(v) is not installed. Install it in Settings > PHP or with: corral php:install \(v). Then link the folder again.") }
+        }
+        try apply()
+        let site = try site(named: name)
+        if let secure = project.secure, secure != isSecured(site) { try setSecure(site, secure) }
+        if let db = project.database {
+            do { notes.append(try sh("/usr/bin/env", CLI.database(phpCommand(for: site), config.mysql, "create", db)).trimmingCharacters(in: .whitespacesAndNewlines)) }
+            catch { notes.append("The database \(db) is not created. \(error.localizedDescription.replacingOccurrences(of: "env failed: ", with: "")). Create it later with: corral db:create \(db)") }
+        }
+        return (site, notes)
+    }
+
     func setUpLaravel(_ site: Site) throws {
         let host = "\(site.name).\(config.tld)"
         try setSecure(site, true)

@@ -615,7 +615,7 @@ To give the team the same setup, run `corral init` in the site folder and commit
 2. Corral turns HTTPS on or off as `secure` says.
 3. Corral creates the database on the MySQL server of `corral db:config`.
 
-The menu bar app does not apply these values. A site in a parked folder gets them when you run `corral link` in its folder.
+Link Folder in the app (Settings > Sites) does the same. A site in a parked folder gets the values when you link its folder.
 
 ## Configuration
 
