@@ -9,6 +9,7 @@ struct MainView: View {
     @ObservedObject var mail: MailServer
     @AppStorage("mainSection") private var stored = "sites"
     @AppStorage("insightsTab") private var insightsTab = "dumps" // the last Insights view, for ⌘I
+    @AppStorage("logGroup") private var groupLogs = false
     @StateObject private var log = LogState() // here, not in LogsView, so a change of section keeps Clear
     @Environment(\.openSettings) private var openSettings
 
@@ -98,6 +99,14 @@ struct MainView: View {
                 }
                 .frame(width: 240)
                 Button(action: model.park) { Label("Park Folder…", systemImage: "folder.badge.plus") }.buttonStyle(CorralButtonStyle())
+            }
+            if section == "logs" {
+                Button { groupLogs.toggle() } label: { Label("Group Equal", systemImage: "square.3.layers.3d") }
+                    .buttonStyle(CorralButtonStyle(quiet: true, active: groupLogs))
+                    .accessibilityValue(groupLogs ? "On" : "Off")
+                    .help("Show equal entries as one, with a count. The newest one shows its details.")
+                SearchField(text: $log.search, prompt: "Search all log files").frame(width: 240)
+                    .help("Search every log file of the selected site, and Corral's own logs.")
             }
             if section == "commands" { SearchField(text: $model.commandFilter, prompt: "Filter commands").frame(width: 240) }
         }
@@ -496,9 +505,9 @@ struct AppCommands: Commands {
             Button("Link Folder…", action: model.link).keyboardShortcut("l", modifiers: [.command, .shift])
         }
         CommandGroup(after: .textEditing) {
-            // On the Commands page, ⌘F filters the commands. Elsewhere it goes to Sites and filters the sites.
-            Button(section == "commands" ? "Filter Commands" : "Filter Sites") {
-                if section != "commands" { section = "sites" }
+            // On the Commands page, ⌘F filters the commands. In Logs, it searches the logs. Elsewhere it goes to Sites and filters the sites.
+            Button(section == "commands" ? "Filter Commands" : section == "logs" ? "Search Logs" : "Filter Sites") {
+                if section != "commands" && section != "logs" { section = "sites" }
                 // The field exists one pass after the section changes.
                 DispatchQueue.main.async {
                     guard let window = NSApp.keyWindow, let field = window.contentView?.firstSearchField else { return }

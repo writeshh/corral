@@ -105,6 +105,21 @@ final class LogState: ObservableObject {
     @Published private(set) var entries: [LogEntry] = []
     /// The folder of the selected site. Paths below it show without it.
     var root = "" { didSet { if root != oldValue { entries = LogEntry.parse(text, root: root) } } }
+    /// The site whose files the search reads. nil = Corral's own logs only.
+    var target: Site? { didSet { root = target?.path ?? ""; if target?.path != oldValue?.path { find() } } }
+
+    /// The entries of one file that match the search.
+    struct Found: Identifiable {
+        let file: String
+        let entries: [LogEntry]
+        let partial: Bool // the file is larger than a search reads
+        var id: String { file }
+    }
+    @Published var search = "" { didSet { if search != oldValue { find() } } }
+    @Published private(set) var found: [Found] = []
+    @Published private(set) var searching = false
+    private var searched: [String: Int] = [:] // path -> file size at the last search
+    private var task: Task<Void, Never>?
     private var cleared: [String: Int] = [:] // path -> file size when the user clicked Clear
     private var timer: Timer?
 
@@ -116,16 +131,45 @@ final class LogState: ObservableObject {
 
     func unfollow() { timer?.invalidate(); timer = nil }
 
+    private static func size(_ file: String) -> Int { (try? FileManager.default.attributesOfItem(atPath: file)[.size] as? Int) ?? 0 }
+
+    /// Searches every file of the File menu, off the main thread. The old results stay until the new ones are there.
+    private func find() {
+        task?.cancel()
+        let query = search.trimmingCharacters(in: .whitespaces), root = root
+        guard !query.isEmpty else { found = []; searched = [:]; searching = false; return }
+        let files = Corral().logFiles(target)
+        searched = Dictionary(uniqueKeysWithValues: files.map { ($0, Self.size($0)) })
+        searching = true
+        task = Task {
+            try? await Task.sleep(for: .milliseconds(250)) // wait until the typing stops
+            var found: [Found] = []
+            for (n, file) in files.enumerated() where !Task.isCancelled {
+                var entries = await Task.detached { LogEntry.search(file, query, root: root) }.value
+                for i in entries.indices { entries[i].id += n * 10_000_000 } // all files share one list
+                if !entries.isEmpty { found.append(Found(file: file, entries: entries, partial: Self.size(file) > LogEntry.searchBytes)) }
+            }
+            guard !Task.isCancelled else { return }
+            self.found = found
+            searching = false
+        }
+    }
+
     func reload() {
+        // A new or changed file: search again.
+        if !search.isEmpty, !searching {
+            let files = Corral().logFiles(target)
+            if files.contains(where: { searched[$0] != Self.size($0) }) { find() }
+        }
         guard !file.isEmpty else { text = ""; return }
-        let size = (try? FileManager.default.attributesOfItem(atPath: file)[.size] as? Int) ?? 0
+        let size = Self.size(file)
         let start = cleared[file].flatMap { $0 <= size ? $0 : nil } ?? 0 // a file that got shorter was rotated
         let tail = Corral.tail(file, bytes: UInt64(min(size - start, 128 * 1024)))
         if tail != text { text = tail }
     }
 
     func clear() {
-        cleared[file] = (try? FileManager.default.attributesOfItem(atPath: file)[.size] as? Int) ?? 0
+        cleared[file] = Self.size(file)
         reload()
     }
 }
@@ -280,9 +324,10 @@ struct LogEntry: Identifiable, Equatable {
                 entry.time = clock(stamp) ?? ""
             }
             rest = rest.drop { $0 == " " }
-            // "local.ERROR: ", "NOTICE: ", "[error] 401#0: ", "PHP Fatal error:  "
+            // "local.ERROR: ", "NOTICE: ", "[error] 401#0: *12 ", "PHP Fatal error:  ". The process and connection numbers of nginx differ
+            // in each line, so they go: equal errors must look equal.
             if rest.hasPrefix("[") {
-                if let m = rest.prefixMatch(of: #/\[(debug|info|notice|warn|error|crit|alert|emerg)\] (?:\d+#\d+: )?/#) {
+                if let m = rest.prefixMatch(of: #/\[(debug|info|notice|warn|error|crit|alert|emerg)\] (?:\d+#\d+: (?:\*\d+ )?)?/#) {
                     entry.level = levels[String(m.1)] ?? .plain
                     rest = rest[m.range.upperBound...]
                 }
@@ -309,6 +354,28 @@ struct LogEntry: Identifiable, Equatable {
         }
         for i in folded.indices { folded[i].id = i }
         return folded
+    }
+
+    /// Equal entries anywhere in the list become one, at the place and with the details of the newest, and with the full count.
+    static func grouped(_ entries: [LogEntry]) -> [LogEntry] {
+        var seen: [String: Int] = [:], out: [LogEntry] = []
+        for entry in entries.reversed() {
+            let key = entry.level.rawValue + "|" + entry.message
+            if let i = seen[key] { out[i].count += entry.count } else { seen[key] = out.count; out.append(entry) }
+        }
+        return out.reversed()
+    }
+
+    /// A search reads this much of the end of each file. A larger file needs more than a second for each 16 MB.
+    static let searchBytes: UInt64 = 16 << 20
+
+    /// The entries of a file that contain the query, in the message, the lines below it, or the time stamp. The query gets the
+    /// same cleaning as the entries, so text copied from the window and text copied from the file both match.
+    static func search(_ file: String, _ query: String, root: String = "") -> [LogEntry] {
+        let query = clean(Substring(query), root)
+        return parse(Corral.tail(file, bytes: searchBytes), root: root).filter { entry in
+            ([entry.message, entry.stamp] + entry.detail).contains { $0.localizedCaseInsensitiveContains(query) }
+        }
     }
 
     /// The first HH:MM:SS in a time stamp. Written by hand: a Regex here made a large log ten times slower to read.
@@ -356,6 +423,7 @@ struct LogsView: View {
     @ObservedObject var model: Model
     @ObservedObject var log: LogState
     @AppStorage("logFollowBrowser") private var followBrowser = false
+    @AppStorage("logGroup") private var group = false // equal entries show as one. The button is in the header of the window
     @AppStorage("logLevel") private var level = "" // the level filter: empty for all, "warning" or "error"
 
     private var sites: [(name: String, host: String)] {
@@ -386,8 +454,40 @@ struct LogsView: View {
         }
     }
 
-    private var shown: [LogEntry] {
-        level.isEmpty ? log.entries : log.entries.filter { $0.level.rawValue.lowercased() == level }
+    private func shown(_ entries: [LogEntry]) -> [LogEntry] {
+        let entries = level.isEmpty ? entries : entries.filter { $0.level.rawValue.lowercased() == level }
+        return group ? LogEntry.grouped(entries) : entries
+    }
+
+    private static let resultLimit = 200
+
+    /// The matches of the search, one section for each file. The file name opens the file.
+    @ViewBuilder private var results: some View {
+        let sections = log.found.map { (found: $0, entries: shown($0.entries)) }.filter { !$0.entries.isEmpty }
+        if sections.isEmpty {
+            EmptyState(symbol: "magnifyingglass", title: log.searching ? "Searching…" : "No match",
+                       text: log.searching ? "" : level.isEmpty ? "No log file of \(site == nil ? "Corral" : "this site") contains this text." : "Choose All to search every level.") { EmptyView() }
+                .frame(maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(sections, id: \.found.id) { found, entries in
+                        let count = entries.reduce(0) { $0 + $1.count }
+                        HStack(spacing: 8) {
+                            Button(fileOptions.first { $0.0 == found.file }?.1 ?? found.file) { log.file = found.file; log.search = "" }
+                                .buttonStyle(.plain).foregroundStyle(Color.brandInk).help("Show this file")
+                            Text("\(count) \(count == 1 ? "match" : "matches")" + (found.partial ? " in the newest 16 MB" : "")
+                                 + (entries.count > Self.resultLimit ? ", newest \(Self.resultLimit) shown" : "")).foregroundStyle(Color.inkMuted)
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 4)
+                        ForEach(entries.suffix(Self.resultLimit)) { LogLine(entry: $0) }
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+            .background(Color.canvas)
+        }
     }
 
     var body: some View {
@@ -400,8 +500,10 @@ struct LogsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             Rectangle().fill(Color.border).frame(height: 1)
-            let shown = self.shown
-            if shown.isEmpty {
+            let shown = self.shown(log.entries)
+            if !log.search.trimmingCharacters(in: .whitespaces).isEmpty {
+                results
+            } else if shown.isEmpty {
                 EmptyState(symbol: "doc.text", title: log.entries.isEmpty ? "Nothing logged" : "No \(level) in this file",
                            text: log.entries.isEmpty ? "New lines show here while the file grows." : "Choose All to see the other lines.") { EmptyView() }
                     .frame(maxHeight: .infinity)
@@ -429,7 +531,7 @@ struct LogsView: View {
             }
         }
         .buttonStyle(CorralButtonStyle())
-        .onAppear { log.root = site?.path ?? ""; if !files.contains(log.file) { log.file = files.first ?? "" }; log.follow() }
+        .onAppear { log.target = site; if !files.contains(log.file) { log.file = files.first ?? "" }; log.follow() }
         .onDisappear(perform: log.unfollow)
         .task(id: followBrowser) {
             log.browserHost = ""
@@ -438,7 +540,7 @@ struct LogsView: View {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
-        .onChange(of: log.site) { log.root = site?.path ?? ""; log.file = files.first ?? "" }
+        .onChange(of: log.site) { log.target = site; log.file = files.first ?? "" }
         .onChange(of: log.file) { log.reload() }
     }
 
@@ -455,8 +557,9 @@ struct LogsView: View {
             .accessibilityLabel("Site")
             ChoiceMenu(title: "File", selection: $log.file, options: fileOptions)
                 .help((log.file as NSString).abbreviatingWithTildeInPath)
+                .disabled(!log.search.isEmpty) // a search reads every file
             Tabs(items: [("", "All", ""), ("warning", "Warnings", ""), ("error", "Errors", "")], selection: $level,
-                 badges: ["error": log.entries.filter { $0.level == .error }.reduce(0) { $0 + $1.count }])
+                 badges: ["error": (log.search.isEmpty ? log.entries : log.found.flatMap(\.entries)).filter { $0.level == .error }.reduce(0) { $0 + $1.count }])
             Spacer(minLength: 8)
             Button { followBrowser.toggle() } label: {
                 if compact { Label("Follow Browser", systemImage: "safari").labelStyle(.iconOnly) } else { Label("Follow Browser", systemImage: "safari") }
@@ -469,7 +572,7 @@ struct LogsView: View {
                 .disabled(log.file.isEmpty)
                 .help("Show in Finder")
                 .accessibilityLabel("Show in Finder")
-            Button("Clear", action: log.clear).disabled(log.text.isEmpty).help("Hide the lines up to now. The file does not change.")
+            Button("Clear", action: log.clear).disabled(log.text.isEmpty || !log.search.isEmpty).help("Hide the lines up to now. The file does not change.")
         }
     }
 }

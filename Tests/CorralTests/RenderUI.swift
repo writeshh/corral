@@ -6,6 +6,7 @@ import Testing
 /// Renders every screen of the app to PNG files for design review, in light and dark mode, with sample data.
 /// Runs only with CORRAL_RENDER_DIR set, for example:
 ///   CORRAL_RENDER_DIR=/tmp/renders swift test --filter renderUI
+/// CORRAL_RENDER_ONLY=logs draws only the screens with "logs" in the name.
 /// It uses a temp home (CORRAL_HOME), never the real one, and shows no window on screen.
 @MainActor
 @Test(.enabled(if: ProcessInfo.processInfo.environment["CORRAL_RENDER_DIR"] != nil))
@@ -76,6 +77,16 @@ func renderUI() async throws {
     model.refresh()
     try await Task.sleep(for: .seconds(1.5)) // the snapshot loads on the work queue and arrives on the main actor
 
+    // A search over two logs of a site and Corral's own, with equal entries grouped.
+    let logs = LogState(), search = LogState()
+    let storage = work + "/billing-api/storage/logs"
+    try fm.createDirectory(atPath: storage, withIntermediateDirectories: true)
+    let failed = { (day: Int, id: Int) in "[2026-11-\(day) 09:12:0\(id % 10)] local.ERROR: Connection refused by the payment server\n#0 app/Billing.php(\(id)): charge()\n" }
+    for day in [9, 10] { try (failed(day, 1) + "[2026-11-\(day) 09:12:02] local.INFO: Invoice sent\n" + failed(day, 3)).write(toFile: "\(storage)/laravel-2026-11-\(day).log", atomically: true, encoding: .utf8) }
+    search.site = "billing-api"
+    search.search = "refused"
+    UserDefaults.standard.set(true, forKey: "logGroup")
+    defer { for key in ["logSite", "logFile", "logGroup", "mainSection"] { UserDefaults.standard.removeObject(forKey: key) } }
     let screens: [(String, CGFloat, CGFloat?, AnyView)] = [
         ("quick-menu", 280, nil, AnyView(Panel(model: model))),
         ("main-window", 920, 520, AnyView(MainView(model: model, insights: Insights(), mail: MailServer.shared))),
@@ -87,7 +98,9 @@ func renderUI() async throws {
         ("settings-sites", 580, 640, AnyView(SitesTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-certificates", 580, 460, AnyView(CertificatesTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-about", 580, 560, AnyView(AboutTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
-        ("insights-logs", 720, 360, AnyView(LogsView(model: model, log: LogState()).designSurface())),
+        ("main-window-logs", 820, 480, AnyView(MainView(model: model, insights: Insights(), mail: MailServer.shared))),
+        ("insights-logs", 720, 360, AnyView(LogsView(model: model, log: logs).designSurface())),
+        ("insights-logs-search", 720, 360, AnyView(LogsView(model: model, log: search).designSurface())),
         ("insights-requests", 720, 460, AnyView(QueriesView(model: model))),
         ("insights-mail", 720, 400, AnyView(MailView(model: model, mail: MailServer.shared))),
         ("insights-profiles", 720, 360, AnyView(ProfilesView(model: model))),
@@ -96,8 +109,10 @@ func renderUI() async throws {
     // SwiftUI draws only in a window the window server shows. The window sits far off screen, so nobody sees it,
     // and screencapture copies it by its number, without the desktop around it.
     NSApplication.shared.setActivationPolicy(.accessory)
-    for (name, width, height, view) in screens {
+    let only = ProcessInfo.processInfo.environment["CORRAL_RENDER_ONLY"] ?? ""
+    for (name, width, height, view) in screens where only.isEmpty || name.contains(only) {
         for dark in [false, true] {
+            UserDefaults.standard.set(name == "main-window-logs" ? "logs" : "sites", forKey: "mainSection")
             let host = NSHostingView(rootView: view.frame(width: width, height: height).tint(.brand))
             let size = height.map { NSSize(width: width, height: $0) } ?? host.fittingSize
             let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: size.width, height: size.height),
@@ -125,5 +140,20 @@ func renderUI() async throws {
             }
             window.orderOut(nil)
         }
+    }
+    // The search saw every file, and it runs again when a file grows.
+    if only.isEmpty || "insights-logs-search".contains(only) {
+        #expect(search.found.map { $0.entries.count } == [2, 2, 1] && !search.searching)
+        let handle = try #require(FileHandle(forWritingAtPath: storage + "/laravel-2026-11-9.log"))
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(failed(9, 5).utf8))
+        search.reload()
+        try await Task.sleep(for: .seconds(0.8))
+        #expect(search.found.map { $0.entries.count }.sorted() == [1, 2, 3])
+        search.target = nil // another site: only Corral's own log is left
+        try await Task.sleep(for: .seconds(0.8))
+        #expect(search.found.map { $0.entries.count } == [1])
+        search.search = ""
+        #expect(search.found.isEmpty && !search.searching)
     }
 }

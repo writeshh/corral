@@ -599,6 +599,20 @@ import Testing
     #expect(log[0].message == "Loading for the `shop` domain was early. wp-includes/functions.php:6131")
     #expect(log[1].time == "08:00:00" && log[1].message == "boom" && log[1].detail == ["#0 x.php(12): f()"])
     #expect(log[2].message == "slow" && log[3].message == "[ Timber ] Error loading a.jpg")
+
+    // Grouped: equal entries become one at the place of the newest, with the newest details. nginx's connection number does not count.
+    let refused = { (n: Int, s: Int) in "2026/10/29 08:00:0\(s) [error] 401#0: *\(n) connect() failed" }
+    let mixed = "\(refused(1, 1))\n[2026-10-29 08:00:02] local.ERROR: boom\n#0 old\n\(refused(2, 3))\n\(refused(3, 4))\n[2026-10-29 08:00:05] local.ERROR: boom\n#0 new"
+    let grouped = LogEntry.grouped(LogEntry.parse(mixed))
+    #expect(grouped.map(\.message) == ["connect() failed", "boom"] && grouped.map(\.count) == [3, 2])
+    #expect(grouped.map(\.time) == ["08:00:04", "08:00:05"] && grouped[1].detail == ["#0 new"])
+
+    // Search: any case, the lines below an entry, a time stamp, and text as the window or the file shows it.
+    let file = tmp + "/search.log"
+    try "\(notice)\n[2026-10-29 08:00:00] local.ERROR: boom\n#0 /sites/shop/x.php(12): Cart->total()\n".write(toFile: file, atomically: true, encoding: .utf8)
+    let hits = { (q: String) in LogEntry.search(file, q, root: "/sites/shop").map(\.level) }
+    #expect(hits("BOOM") == [.error] && hits("cart->total") == [.error] && hits("2026-10-29") == [.error] && hits("nothing").isEmpty)
+    #expect(hits("early. wp-includes/functions.php:6131") == [.notice] && hits("early</strong>. in /sites/shop/wp-includes/functions.php on line 6131") == [.notice])
 }
 
 @Test func mailHeadersAndEnv() throws {
