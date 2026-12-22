@@ -26,6 +26,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - `corral share` with Expose works. Expose asked the wrong DNS server for the site, so the public URL never answered.
+- A shared WordPress or Laravel site loads its CSS, scripts, and images for visitors, and its links work. Before, these addresses pointed to the `.test` name, which works only on your Mac. `corral share` now replaces them with the public address.
 
 ## [0.13.0] - 2026-12-22
 

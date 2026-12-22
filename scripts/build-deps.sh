@@ -36,7 +36,7 @@ fetch "https://thekelleys.org.uk/dnsmasq/dnsmasq-$DNSMASQ.tar.gz" "$DNSMASQ_SHA"
     cd "$SRC/nginx-$NGINX"
     ./configure \
         --prefix=/usr/local/corral \
-        --with-http_ssl_module --with-http_v2_module \
+        --with-http_ssl_module --with-http_v2_module --with-http_sub_module \
         --with-pcre="$SRC/pcre2-$PCRE2" --with-pcre-jit \
         --with-zlib="$SRC/zlib-$ZLIB" \
         --with-openssl="$SRC/openssl-$OPENSSL" --with-openssl-opt="no-shared no-tests no-docs" \

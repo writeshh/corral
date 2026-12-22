@@ -640,7 +640,7 @@ enum CLI {
                     throw CorralError("\(tool.map { "\($0) is not in PATH" } ?? "No tunnel tool is in PATH"). Install one: brew install cloudflared (no account needed), brew install ngrok, or composer global require exposedev/expose.")
                 }
                 print("Sharing \(corral.url(site).absoluteString) with \(use). Press Ctrl-C to stop.")
-                return try exec(["/usr/bin/env"] + shareCommand(use, host: corral.host(site), secured: corral.isSecured(site), loopback: corral.config.loopback))
+                return try share(corral, site, with: use)
             case "mcp":
                 return serveMCP()
             case "db:list":
@@ -804,24 +804,6 @@ enum CLI {
         }
         steps.append(["wp", "config", "set", "ENVIRONMENT", "DEV"])
         return steps
-    }
-
-    /// The tunnel tools of `corral share`, in the order it picks them. cloudflared needs no account.
-    static let shareTools = ["cloudflared", "ngrok", "expose"]
-
-    /// The command that shares a site on a public URL. The tunnel connects to the address that browsers use and sends
-    /// the site's name in the Host header, so nginx picks the site. Not nginx's own ports: some pf rules (for example
-    /// from Herd) drop direct connections to them. A secured site uses HTTPS: plain HTTP only redirects.
-    /// The tunnels skip the check of the local certificate, which only this Mac trusts.
-    static func shareCommand(_ tool: String, host: String, secured: Bool, loopback: String = Corral.defaultLoopback) -> [String] {
-        let local = secured ? "https://\(loopback):443" : "http://\(loopback):80"
-        switch tool {
-        case "cloudflared": return ["cloudflared", "tunnel", "--url", local, "--http-host-header", host] + (secured ? ["--origin-server-name", host, "--no-tls-verify"] : [])
-        case "ngrok": return ["ngrok", "http", local, "--host-header", host]
-        // Expose sends the Host of the URL it gets, so it needs the name. It does not read /etc/resolver: without --dns it asks
-        // 127.0.0.1 on port 53, where Corral's dnsmasq does not listen, and the public URL never answers.
-        default: return ["expose", "share", (secured ? "https://" : "http://") + host, "--dns=127.0.0.1:\(Corral.dnsPort)"]
-        }
     }
 
     /// Creates a MySQL database with the `php` in PATH. See `database`.

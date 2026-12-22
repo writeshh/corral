@@ -1256,11 +1256,13 @@ import Testing
 }
 
 @Test func shareCommands() {
-    #expect(CLI.shareCommand("cloudflared", host: "shop.test", secured: true) == ["cloudflared", "tunnel", "--url", "https://127.0.0.2:443",
-        "--http-host-header", "shop.test", "--origin-server-name", "shop.test", "--no-tls-verify"])
-    #expect(CLI.shareCommand("cloudflared", host: "shop.test", secured: false) == ["cloudflared", "tunnel", "--url", "http://127.0.0.2:80", "--http-host-header", "shop.test"])
-    #expect(CLI.shareCommand("ngrok", host: "shop.test", secured: true) == ["ngrok", "http", "https://127.0.0.2:443", "--host-header", "shop.test"])
-    #expect(CLI.shareCommand("expose", host: "shop.test", secured: false) == ["expose", "share", "http://shop.test", "--dns=127.0.0.1:53535"])
+    #expect(CLI.shareCommand("cloudflared", host: "shop.test", port: 5000) == ["cloudflared", "tunnel", "--url", "http://127.0.0.2:5000"])
+    #expect(CLI.shareCommand("ngrok", host: "shop.test", port: 5000) == ["ngrok", "http", "http://127.0.0.2:5000"])
+    #expect(CLI.shareCommand("expose", host: "shop.test", port: 5000) == ["expose", "share", "http://shop.test:5000", "--dns=127.0.0.1:53535"])
+    let conf = CLI.shareConf(hosts: ["shop.test", "shop.internal"], secured: true, port: 5000, loopback: "127.0.0.2")
+    #expect(conf.contains("proxy_pass https://127.0.0.2;") && conf.contains("proxy_ssl_name shop.test;"))
+    #expect(conf.contains("sub_filter 'http://shop.internal' 'https://$public';") && conf.contains(#"sub_filter '\/\/shop.test' '\/\/$public';"#))
+    #expect(CLI.shareConf(hosts: ["shop.test"], secured: false, port: 1, loopback: "10.0.0.9").contains("proxy_pass http://10.0.0.9;"))
 }
 
 @Test func worktreesAsSubdomains() throws {
