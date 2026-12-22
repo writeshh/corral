@@ -10,6 +10,18 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A click on a file in Insights opens it in your editor at the line: the source of a dump, the code that ran a query, and now also the files in log messages and stack frames. Before, only the file opened, and files in logs were plain text.
 - Settings > General > Open files in, and `corral app --editor`, choose the editor. By default, Corral uses the app that opens `.php` files.
+- Clone… in the main window (⇧⌘N) and `corral clone` clone a Git repository into the parked folder, serve it, apply its `.corral.json`, and set up a Laravel or WordPress project.
+- New Worktree… in the menu of a site and `corral worktree` make a Git worktree with its own address, its own copy of the MySQL database, and copies of `.env`, `vendor`, and `node_modules`. `corral worktree:remove` removes the worktree and its database.
+- Custom Valet drivers work: `LocalValetDriver.php` in a site folder, and `<Name>ValetDriver.php` in the Drivers folder of Corral. `corral drivers` lists them.
+- Move to Trash… in the menu of a site and `corral delete` move the site folder to the Trash and remove the site's settings.
+- Favorites and your own groups in the site list, also with `corral favorite` and `corral group`. The menu bar menu has Recent Sites.
+- `corral secure --cert <file> --key <file>` serves a site with your own certificate.
+- `corral directory-listing on`, and a switch in Settings > General, show the files of a folder that has no index file.
+- `corral loopback <address>` moves the sites to another private address, for example one that a container can reach.
+
+### Changed
+
+- A folder name with other letters keeps them: `blåbär` is now `blåbär.test`. Before, it was `bl-b-r.test`. Isolate and secure such a site again.
 
 ## [0.13.0] - 2026-12-22
 

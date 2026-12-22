@@ -482,6 +482,23 @@ Herd and Corral do not use the same IP addresses or ports, so both can run at th
 
 A `config.json` from an earlier Corral build keeps `.internal` as the main TLD, with `.test` as the second TLD.
 
+## Manage sites
+
+Right-click a site in the main window for these commands. Each one is also a `corral` command.
+
+- **Clone**: `corral clone <repository> [folder]` clones a Git repository into the first parked folder and serves it. It applies the `.corral.json` of the project, and it sets up a Laravel or WordPress project. This runs the project's own install scripts, so clone only code that you trust. `--no-setup` skips the setup. In the app, use **Clone…** (⇧⌘N).
+- **Delete**: `corral delete [site]` moves the site folder to the Trash and removes the settings of the site. The database stays. Corral refuses a folder that contains another site, a parked folder, or your home folder.
+- **Favorites and groups**: `corral favorite [site]` puts a site first in the list. `corral group <name> [site]` puts it in your own group. A site shows in one group only.
+- **Recent sites**: the menu bar menu lists the sites that you opened last from Corral.
+
+### Custom Valet drivers
+
+A site with a `LocalValetDriver.php` works as in Valet and Herd. For a driver that serves more than one site, put `<Name>ValetDriver.php` in `~/Library/Application Support/Corral/Drivers`. Then run `corral restart`.
+`corral drivers` lists the sites that use a driver, and the problems in a driver file.
+
+Corral has its own versions of `ValetDriver`, `BasicValetDriver`, `BasicWithPublicValetDriver`, `LaravelValetDriver`, and `WordPressValetDriver`. A driver that extends another Valet class does not load.
+With a driver, PHP answers every request of the site, also for static files. A site without a driver is faster.
+
 ## Git worktrees
 
 Corral serves each linked Git worktree of a parked or linked site as a subdomain of that site.
@@ -496,7 +513,22 @@ corral restart
 The worktree is now at `feature-login.blog.test`.
 A worktree uses the HTTPS setting and the PHP version of its site, and its own `.corral.json`.
 Corral finds new worktrees when the services start, like new folders in a parked folder.
-A Laravel worktree has its own `.env`. Set `APP_URL` and the database in it.
+
+### Worktree with its own database
+
+`corral worktree` makes a worktree that works at once:
+
+```bash
+corral worktree feature/login blog
+```
+
+1. Git makes the worktree in `blog/.worktrees/feature-login`. If the branch does not exist, Git makes it. The folder does not show in `git status`.
+2. Corral copies the files that Git ignores, such as `.env`, `vendor`, `node_modules`, and uploads. The copies use no disk space until they change.
+3. Corral copies the MySQL database to `<database>_feature_login` and sets the new name and address in `.env` or `wp-config.php`. In a WordPress database, it also replaces the address. A SQLite file in the project is copied with the other files. Triggers and procedures are not copied.
+
+`--shared-database` keeps the database of the site. In the app, use **New Worktree…** in the menu of the site.
+
+`corral worktree:remove feature-login.blog` removes the worktree and the database that Corral made for it. The branch stays. Git refuses when the worktree has changes that are not committed.
 
 ## MCP server
 
@@ -618,6 +650,22 @@ To give the team the same setup, run `corral init` in the site folder and commit
 3. Corral creates the database on the MySQL server of `corral db:config`.
 
 Link Folder in the app (Settings > Sites) does the same. A site in a parked folder gets the values when you link its folder.
+
+### Your own certificate
+
+`corral secure shop --cert shop.pem --key shop-key.pem` serves the site with your own PEM certificate, for example from a company CA. Corral copies the files. It does not renew this certificate. `corral secure shop` goes back to a certificate from Corral.
+
+### Names with other letters
+
+A folder name such as `blåbär` works: the site is `blåbär.test`. Browsers send it as `xn--blbr-noae.test`, and the `corral` command shows that form.
+
+### Folders without an index file
+
+`corral directory-listing on` shows the files of a folder that has no index file. By default, it gives the error 403.
+
+### Loopback address
+
+Sites use the address `127.0.0.2`. In a container, that address is the container itself. `corral loopback 10.200.10.1` moves all sites to a private address that a container can also reach. Corral asks for your password.
 
 ## Configuration
 
