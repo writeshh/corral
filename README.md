@@ -299,7 +299,7 @@ How the recording works:
 - Other PHP code records nothing. A site that sets its own `auto_prepend_file` (for example in `.user.ini`) keeps it, and records nothing.
 - If `wp-config.php` defines `SAVEQUERIES`, Corral uses that value and does not define the constant itself. With `false`, Corral records no queries for that site.
 - Limits on the command line:
-  - A test run records only the first test. Each Laravel test makes a new application, and Corral listens to the first one.
+  - A Laravel test run (PHPUnit or Pest) writes one entry for each test that has something to show, for example `CLI shop: Tests\Feature\CartTest::testTotal`. A large test run can fill the list of the newest 200 requests.
   - A queue worker writes its entry when it stops, with 5000 queries at most.
   - WP-CLI commands do not record queries. `SAVEQUERIES` keeps each query in memory, and a command such as `wp search-replace` runs one query for each row.
 

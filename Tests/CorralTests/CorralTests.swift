@@ -1607,3 +1607,48 @@ import Testing
     #expect(throws: CorralError.self) { try c.link("broken", dir) }
     #expect(c.config.links["broken"] == nil)
 }
+
+/// A PHP that Corral installed on this Mac. The recorder test needs one, so CI skips it.
+private let localPHP: String? = {
+    let dir = NSHomeDirectory() + "/Library/Application Support/Corral/php"
+    return ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).sorted().map { "\(dir)/\($0)/php" }.last { FileManager.default.isExecutableFile(atPath: $0) }
+}()
+
+/// Runs the recorder against small stand-ins for Laravel and PHPUnit. Their class loader goes first, like Composer's.
+@Test(.enabled(if: localPHP != nil)) func recorderSeesEveryTest() throws {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("corral-test-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: tmp) }
+    let c = Corral(home: tmp + "/home")
+    try c.mkdirs(c.conf)
+    try c.mkdirs(c.logs)
+    try c.queriesPHP.write(toFile: c.queriesScript, atomically: true, encoding: .utf8)
+    try #"""
+    <?php
+    $classes = [
+        'Illuminate\Container\Container' => 'namespace Illuminate\Container; class Container implements \ArrayAccess { static $i; public $b = [];
+            static function getInstance() { return static::$i ??= new static; } function bound($k) { return isset($this->b[$k]); }
+            function offsetExists($k): bool { return isset($this->b[$k]); } function offsetGet($k): mixed { return $this->b[$k]; }
+            function offsetSet($k, $v): void { $this->b[$k] = $v; } function offsetUnset($k): void {} }',
+        'Illuminate\Foundation\Application' => 'namespace Illuminate\Foundation; class Application extends \Illuminate\Container\Container {
+            function __construct() { static::$i = $this; $this->b["events"] = new \Events; new \LogProvider; $this->b["config"] = 1; AliasLoader::getInstance(["A" => "B"])->register(); } }',
+        'Illuminate\Foundation\AliasLoader' => 'namespace Illuminate\Foundation; class AliasLoader { protected $aliases; protected static $instance;
+            private function __construct($a) { $this->aliases = $a; } static function setInstance($i) { static::$instance = $i; }
+            static function getInstance(array $a = []) { if (!static::$instance) return static::$instance = new static($a);
+                static::$instance->aliases = array_merge(static::$instance->aliases, $a); return static::$instance; }
+            function getAliases() { return $this->aliases; } function register() {} }',
+        'Events' => 'class Events { public $l = []; function listen($n, $f) { $this->l[$n][] = $f; }
+            function query($sql) { foreach ($this->l["Illuminate\Database\Events\QueryExecuted"] ?? [] as $f) $f((object) ["sql" => $sql, "bindings" => [], "time" => 1]); } }',
+        'LogProvider' => 'class LogProvider {}',
+        'PHPUnit\Framework\TestCase' => 'namespace PHPUnit\Framework; class TestCase { function __construct(public $n) {} function nameWithDataSet() { return $this->n; }
+            function run() { $app = new \Illuminate\Foundation\Application; $app["events"]->query("select \'$this->n\'"); } }',
+    ];
+    spl_autoload_register(function ($c) use ($classes) { if (isset($classes[$c])) eval($classes[$c]); }, true, true);
+    class_exists('Missing'); // PHPUnit and Pest look for optional classes before the first test
+    foreach (['one', 'two', 'three'] as $n) (new PHPUnit\Framework\TestCase($n))->run();
+    echo implode(',', array_keys(Illuminate\Foundation\AliasLoader::getInstance()->getAliases()));
+    """#.write(toFile: tmp + "/run.php", atomically: true, encoding: .utf8)
+    #expect(try c.sh(localPHP!, ["-n", "-d", "auto_prepend_file=\(c.queriesScript)", tmp + "/run.php"]).trimmingCharacters(in: .whitespacesAndNewlines) == "A")
+    let entries = Corral.queryRequests(try String(contentsOfFile: c.queryLog, encoding: .utf8)).reversed()
+    #expect(entries.map { $0.url.components(separatedBy: "::").last } == ["one", "two", "three"])
+    #expect(entries.map { $0.queries.map(\.sql) } == [["select 'one'"], ["select 'two'"], ["select 'three'"]])
+}

@@ -123,7 +123,7 @@ extension Corral {
     /// The auto_prepend_file for "Record requests" (config key `queries`). It runs before the site's code in every PHP-FPM request,
     /// and in each run of the bin/ php shims (see `cliIni`). Laravel: listeners for queries, HTTP client calls, cache events and
     /// queue events. WordPress: SAVEQUERIES, read at shutdown, and the HTTP API hooks. Other code: nothing is recorded. A request
-    /// or command with something to show appends one JSON line to logs/queries.jsonl. Nothing leaves the Mac.
+    /// or command with something to show, and each test of a Laravel test run, appends one JSON line to logs/queries.jsonl. Nothing leaves the Mac.
     var queriesPHP: String {
         let log = queryLog.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
         return #"""
@@ -131,7 +131,7 @@ extension Corral {
         // Written by Corral for Insights > Requests. Turn it off there.
         if (PHP_SAPI === 'fpm-fcgi' || PHP_SAPI === 'cli') (static function () {
             $queries = []; $http = []; $cache = []; $jobs = []; $started = [];
-            $start = microtime(true);
+            $start = microtime(true); $test = null;
             // A command shows as "CLI <folder>: artisan migrate". The folder names the site.
             $cli = PHP_SAPI === 'cli' ? basename((string) getcwd()) . ': ' . implode(' ', array_merge([basename($_SERVER['argv'][0] ?? 'php')], array_slice($_SERVER['argv'] ?? [], 1))) : null;
             $caller = static function () {
@@ -140,14 +140,41 @@ extension Corral {
                 }
                 return null;
             };
-            // ponytail: Laravel has no hook before it boots, so this autoloader waits for its event dispatcher, adds
-            // the listeners, and removes itself. Without Laravel it stays and returns at once. A C extension (like Herd's) could hook PDO.
-            // So in a test run, where each test makes a new application, only the first application is recorded.
-            $hook = static function () use (&$hook, &$queries, &$http, &$cache, &$jobs, $caller) {
+            // Laravel has no hook for code outside the app, but each application calls register() on the shared alias loader early
+            // in its boot. This autoloader waits for Laravel and puts a subclass there, which adds the listeners. So it also sees
+            // each test of a test run, which makes a new application. Without Laravel it returns at once.
+            $done = false;
+            $hook = static function () use (&$hook, &$listen, &$done) {
+                if ($done) return; // stay in the list: PHP skips the next loader when the first one removes itself during a call
+                // Composer puts its loader first, and then this one runs only for classes that Composer cannot find. Go first again.
+                if (spl_autoload_functions()[0] !== $hook) { spl_autoload_unregister($hook); spl_autoload_register($hook, true, true); }
                 if (!class_exists('Illuminate\Foundation\Application', false)) return;
+                $done = true;
+                if (!class_exists('Illuminate\Foundation\AliasLoader')) return;
+                $aliases = \Illuminate\Foundation\AliasLoader::getInstance()->getAliases();
+                \Illuminate\Foundation\AliasLoader::setInstance(new class($aliases, $listen) extends \Illuminate\Foundation\AliasLoader {
+                    private $listen;
+                    public function __construct($aliases, $listen) { $this->aliases = $aliases; $this->listen = $listen; }
+                    public function register() { ($this->listen)(); parent::register(); }
+                });
+                if (\Illuminate\Container\Container::getInstance()->bound('config')) $listen(); // the boot is past register() already
+            };
+            $seen = null;
+            $listen = static function () use (&$seen, &$write, &$queries, &$http, &$cache, &$jobs, &$start, &$test, $cli, $caller) {
                 $app = \Illuminate\Container\Container::getInstance();
-                if (!$app->bound('events')) return;
-                spl_autoload_unregister($hook);
+                if ($seen?->get() === $app || !$app->bound('events')) return;
+                $seen = \WeakReference::create($app); // weak: the application of a finished test must go away as usual
+                // A new application inside a PHPUnit test: write what the test before it did, and start an entry for this one.
+                foreach ($cli === null ? [] : debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT | DEBUG_BACKTRACE_IGNORE_ARGS) as $f) {
+                    if (!($f['object'] ?? null) instanceof \PHPUnit\Framework\TestCase) continue;
+                    $write();
+                    $queries = []; $http = []; $cache = []; $jobs = []; $start = microtime(true);
+                    $t = $f['object'];
+                    // Pest, PHPUnit 10 and later, PHPUnit 9 and earlier.
+                    foreach (['getPrintableTestCaseMethodName', 'nameWithDataSet', 'getName'] as $name) if (method_exists($t, $name)) break;
+                    $test = basename((string) getcwd()) . ': ' . preg_replace('/^P\\\\/', '', get_class($t)) . '::' . $t->$name();
+                    break;
+                }
                 $events = $app['events'];
                 $events->listen('Illuminate\Database\Events\QueryExecuted', static function ($e) use (&$queries, $caller) {
                     // ponytail: a queue worker runs for hours, so the list stops at 5000 queries to keep memory low.
@@ -183,6 +210,17 @@ extension Corral {
                     $jobs[] = ['event' => 'failed', 'job' => $e->job->resolveName(), 'queue' => $e->connectionName, 'error' => $e->exception->getMessage()];
                 });
             };
+            $write = static function () use (&$queries, &$http, &$cache, &$jobs, &$start, &$test, $cli) {
+                if (!$queries && !$http && !$cache && !$jobs) return;
+                $log = '\#(log)';
+                if (@filesize($log) > 20 << 20) @file_put_contents($log, ''); // keep the file small: start again at 20 MB
+                $line = json_encode([
+                    'time' => $start, 'method' => $cli === null ? $_SERVER['REQUEST_METHOD'] ?? '' : 'CLI', 'status' => http_response_code() ?: null,
+                    'url' => $test ?? $cli ?? ($_SERVER['HTTP_HOST'] ?? '') . ($_SERVER['REQUEST_URI'] ?? ''),
+                    'queries' => $queries, 'http' => $http, 'cache' => $cache, 'jobs' => $jobs,
+                ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+                if ($line !== false) @file_put_contents($log, $line . "\n", FILE_APPEND | LOCK_EX);
+            };
             spl_autoload_register($hook, true, true);
             // A wp-config.php that defines SAVEQUERIES itself would warn "already defined", so then its own value counts.
             // WordPress also looks for wp-config.php one folder above the document root.
@@ -209,22 +247,14 @@ extension Corral {
                            'ms' => $begin === null ? null : round((microtime(true) - $begin) * 1000, 1), 'error' => $error];
             }];
 
-            register_shutdown_function(static function () use (&$queries, &$http, &$cache, &$jobs, &$hook, $start, $cli) {
+            register_shutdown_function(static function () use (&$queries, &$hook, &$write) {
                 spl_autoload_unregister($hook);
                 global $wpdb;
                 foreach (isset($wpdb->queries) && is_array($wpdb->queries) ? $wpdb->queries : [] as $q) {
                     // [sql, seconds, "caller, caller, ..."]: the last two callers name the code that ran the query.
                     $queries[] = ['sql' => $q[0], 'ms' => round($q[1] * 1000, 2), 'caller' => implode(', ', array_slice(explode(', ', (string) ($q[2] ?? '')), -2))];
                 }
-                if (!$queries && !$http && !$cache && !$jobs) return;
-                $log = '\#(log)';
-                if (@filesize($log) > 20 << 20) @file_put_contents($log, ''); // keep the file small: start again at 20 MB
-                $line = json_encode([
-                    'time' => $start, 'method' => $cli === null ? $_SERVER['REQUEST_METHOD'] ?? '' : 'CLI', 'status' => http_response_code() ?: null,
-                    'url' => $cli ?? ($_SERVER['HTTP_HOST'] ?? '') . ($_SERVER['REQUEST_URI'] ?? ''),
-                    'queries' => $queries, 'http' => $http, 'cache' => $cache, 'jobs' => $jobs,
-                ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
-                if ($line !== false) @file_put_contents($log, $line . "\n", FILE_APPEND | LOCK_EX);
+                $write();
             });
         })();
 
