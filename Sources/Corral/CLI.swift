@@ -818,7 +818,9 @@ enum CLI {
         switch tool {
         case "cloudflared": return ["cloudflared", "tunnel", "--url", local, "--http-host-header", host] + (secured ? ["--origin-server-name", host, "--no-tls-verify"] : [])
         case "ngrok": return ["ngrok", "http", local, "--host-header", host]
-        default: return ["expose", "share", (secured ? "https://" : "http://") + host] // Expose sends the Host of the URL it gets
+        // Expose sends the Host of the URL it gets, so it needs the name. It does not read /etc/resolver: without --dns it asks
+        // 127.0.0.1 on port 53, where Corral's dnsmasq does not listen, and the public URL never answers.
+        default: return ["expose", "share", (secured ? "https://" : "http://") + host, "--dns=127.0.0.1:\(Corral.dnsPort)"]
         }
     }
 

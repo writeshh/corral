@@ -23,6 +23,10 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A folder name with other letters keeps them: `blåbär` is now `blåbär.test`. Before, it was `bl-b-r.test`. Isolate and secure such a site again.
 
+### Fixed
+
+- `corral share` with Expose works. Expose asked the wrong DNS server for the site, so the public URL never answered.
+
 ## [0.13.0] - 2026-12-22
 
 ### Added
