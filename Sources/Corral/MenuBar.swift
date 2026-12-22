@@ -1173,7 +1173,7 @@ struct SiteSettings: View {
             }
         }
         if site.proxy == nil && site.overrides.dev != nil {
-            Picker("Start Dev Server", selection: Binding(
+            Picker("Dev Server Starts", selection: Binding(
                 get: { row.devOwn ? row.devStart.rawValue : "" },
                 set: { v in model.run("Saving") { c in c.config.devStartSites[site.name] = DevStart(rawValue: v); try c.apply() } }
             )) {

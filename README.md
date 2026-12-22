@@ -560,7 +560,7 @@ Choose when the command starts. The choice applies to all sites, and a site can 
 - On First Visit counts requests to the site through nginx. Hot reload goes straight to the dev server and does not count. Reload the page if the dev server stopped while you edited.
 - The first page can load before the dev server is ready. Then reload the page.
 - The login shell reads `~/.zprofile`, not `~/.zshrc`. If `npm` comes from nvm in `~/.zshrc`, the app cannot find it. Put the nvm lines in `~/.zprofile` too.
-- Settings > Sites has the global choice. The site menu has the site's choice, Start Dev Server or Stop Dev Server, and Show Dev Server Output.
+- Settings > Sites has the global choice. The site menu has the site's choice (Dev Server Starts), Start Dev Server or Stop Dev Server, and Show Dev Server Output.
 
 [portless](https://github.com/vercel-labs/portless) gives each app a name such as `shop.localhost`.
 If Laravel Herd uses ports 80 and 443, portless must use a different port, for example 1355.
