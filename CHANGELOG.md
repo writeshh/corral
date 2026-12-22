@@ -6,6 +6,8 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-22
+
 ### Added
 
 - A Commands page in the main window (⌘K) lists every `corral` command in groups, with what it does and an example to edit. Copy copies the command line. Run runs it in the app and shows the output, or opens it in Terminal when it asks questions, runs until you stop it, or uses the current folder. Corral asks first before a command that removes or stops something. `corral help` shows the same list, in groups.
@@ -311,7 +313,8 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The menu bar panel shrinks after a banner closes, and the site list text is sharp.
 - Port numbers show without a thousands separator, for example 2525.
 
-[Unreleased]: https://github.com/writeshh/corral/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/writeshh/corral/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/writeshh/corral/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/writeshh/corral/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/writeshh/corral/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/writeshh/corral/compare/v0.9.0...v0.10.0
