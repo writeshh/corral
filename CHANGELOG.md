@@ -6,6 +6,8 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-22
+
 ### Added
 
 - Link Folder in the app applies the `.corral.json` of the folder, like `corral link`: the PHP version, HTTPS, and the database. A notice shows the result.
@@ -331,7 +333,8 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The menu bar panel shrinks after a banner closes, and the site list text is sharp.
 - Port numbers show without a thousands separator, for example 2525.
 
-[Unreleased]: https://github.com/writeshh/corral/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/writeshh/corral/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/writeshh/corral/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/writeshh/corral/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/writeshh/corral/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/writeshh/corral/compare/v0.10.0...v0.11.0
