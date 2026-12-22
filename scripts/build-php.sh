@@ -25,6 +25,10 @@ if [ "$MINOR" = "8.6" ]; then
     REDIS_URL=https://pecl.php.net/get/redis-6.4.0RC3.tgz; REDIS_SHA=c5d77fdc847ace8168e5aa6167257d0c5fd0e4eda12c27477733f1548fd98b92
 fi
 XDEBUG_URL=https://xdebug.org/files/xdebug-$XDEBUG.tgz
+if [ "$MINOR" = "8.1" ]; then
+    # The last version for PHP 8.1. mongodb 2.6 needs PHP 8.2.
+    MONGODB_URL=https://pecl.php.net/get/mongodb-2.5.11.tgz; MONGODB_SHA=0c68e831b0a881c9030b606c794ddd89ed1eade5893e8e5822959fbbf89c8d7e
+fi
 # static-php-cli takes imagick from GitHub, where its version is only "@PACKAGE_VERSION@". Composer needs the number.
 IMAGICK_URL=https://pecl.php.net/get/imagick-3.8.1.tgz; IMAGICK_SHA=3a3587c0a524c17d0dad9673a160b90cd776e836838474e173b549ed864352ee
 
@@ -57,8 +61,8 @@ rm -rf source buildroot
 # Installs missing build tools with Homebrew (for example bison and re2c).
 "$SPC" doctor --auto-fix --no-interaction
 "$SPC" download --with-php="$MINOR" --for-extensions="$EXTS,$SHARED" --for-libs="$LIBS" --without-suggests --parallel=6 --retry=3 \
-    --ignore-cache=php-src,ext-xdebug,ext-imagick,ext-redis,openssl --custom-url="ext-xdebug:$XDEBUG_URL" --custom-url="ext-imagick:$IMAGICK_URL" --custom-url="openssl:$OPENSSL_URL" \
-    ${REDIS_URL:+--custom-url="ext-redis:$REDIS_URL"} --no-interaction
+    --ignore-cache=php-src,ext-xdebug,ext-imagick,ext-redis,ext-mongodb,openssl --custom-url="ext-xdebug:$XDEBUG_URL" --custom-url="ext-imagick:$IMAGICK_URL" --custom-url="openssl:$OPENSSL_URL" \
+    ${REDIS_URL:+--custom-url="ext-redis:$REDIS_URL"} ${MONGODB_URL:+--custom-url="ext-mongodb:$MONGODB_URL"} --no-interaction
 # verify <url> <sha256>: the custom URL downloads keep the file name of the URL.
 verify() {
     echo "$2  downloads/$(basename "$1")" | shasum -a 256 -c - >/dev/null || { echo "Checksum mismatch: $(basename "$1")" >&2; exit 1; }
@@ -67,16 +71,25 @@ verify "$XDEBUG_URL" "$XDEBUG_SHA"
 verify "$OPENSSL_URL" "$OPENSSL_SHA"
 verify "$IMAGICK_URL" "$IMAGICK_SHA"
 [ -z "${REDIS_URL:-}" ] || verify "$REDIS_URL" "$REDIS_SHA"
+[ -z "${MONGODB_URL:-}" ] || verify "$MONGODB_URL" "$MONGODB_SHA"
 # The bcmath code in PHP 8.1 uses old K&R C. Newer compilers default to C23 and reject it.
 if [ "$MINOR" = "8.1" ]; then
     export SPC_CMD_VAR_PHP_MAKE_EXTRA_CFLAGS="-g -fstack-protector-strong -fpic -fpie -fvisibility=hidden -Werror=unknown-warning-option --target=arm64-apple-darwin -O3 -std=gnu17"
+    # The security patches for PHP 8.1 need a working "php" during the build. See php81-generator.sh.
+    command -v php >/dev/null || brew install --quiet php
+    REAL_PHP=$(command -v php); export REAL_PHP
+    mkdir -p php81-tools && ln -sf ../../../scripts/php81-generator.sh php81-tools/php
+    export PATH="$PWD/php81-tools:$PATH"
 fi
 # Corral passes php.ini with -c. An empty scan folder stops PHP from reading /usr/local/etc/php/conf.d.
 # The newest Xcode linker removes every function that PHP itself does not call. The .so extensions need them.
-export SPC_CMD_VAR_PHP_MAKE_EXTRA_LDFLAGS_PROGRAM="-Wl,-export_dynamic"
+export SPC_CMD_VAR_PHP_MAKE_EXTRA_LDFLAGS="-Wl,-export_dynamic"
 "$SPC" build:php "$EXTS" --build-shared="$SHARED" --with-packages="$LIBS" --build-cli --build-fpm --no-download \
     --with-config-file-path=/usr/local/etc/corral-php --with-config-file-scan-dir= --no-interaction
 
+if [ "$MINOR" = "8.1" ] && ! grep -q zend_mm_safe_error_ex source/php-src/Zend/zend_vm_execute.h; then
+    echo "The security patch for PHP 8.1 is not in the build." >&2; exit 1
+fi
 VERSION=$(buildroot/bin/php -n -r 'echo PHP_VERSION;')
 case "$VERSION" in "$MINOR".*) ;; *) echo "Built $VERSION, expected $MINOR.x" >&2; exit 1 ;; esac
 # Each shared extension must load into the static binaries, or the build is not usable.
