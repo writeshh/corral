@@ -61,15 +61,22 @@ extension Corral {
         defer { try? FileManager.default.removeItem(at: script) }
         let imported = try last(env + ["php", script.path, dump])
 
+        guard let oldHost = try wpReplaceHost(host, run: run) else { return imported }
+        return "\(imported) Replaced \(oldHost) with \(host)."
+    }
+
+    /// Replaces the address of a WordPress database (from siteurl) with https://<host>. Returns the old host, or nil when nothing changed.
+    @discardableResult
+    static func wpReplaceHost(_ host: String, secure: Bool = true, run: ([String]) throws -> String) throws -> String? {
         // Plugins can print notices that hide the value, so they stay off for these commands.
         let quiet = ["--skip-plugins", "--skip-themes"]
-        let old = try last(["wp", "option", "get", "siteurl"] + quiet)
-        guard let oldHost = wpHost(old), oldHost != host else { return imported }
+        let old = try run(["wp", "option", "get", "siteurl"] + quiet).split(separator: "\n").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        guard let oldHost = wpHost(old), oldHost != host else { return nil }
         // "//host" catches http and https. ponytail: it also matches a longer host that starts with the same name.
         let flags = ["--all-tables-with-prefix", "--skip-columns=guid", "--report-changed-only"] + quiet
         _ = try run(["wp", "search-replace", "//" + oldHost, "//" + host] + flags)
-        _ = try run(["wp", "search-replace", "http://" + host, "https://" + host] + flags)
-        return "\(imported) Replaced \(oldHost) with \(host)."
+        if secure { _ = try run(["wp", "search-replace", "http://" + host, "https://" + host] + flags) }
+        return oldHost
     }
 
     /// shop.example.com:8080 from https://shop.example.com:8080/wp. Nil for a value that is not a URL.
@@ -78,20 +85,22 @@ extension Corral {
         return String(m.1)
     }
 
-    func setUpWordPress(_ site: Site) throws {
+    func setUpWordPress(_ site: Site, step: (([String]) throws -> Void)? = nil) throws {
         let host = "\(site.name).\(config.tld)"
         try setSecure(site, true)
-        for step in CLI.wpSetupSteps(name: site.name, host: host, dir: site.path, wp: config.wordpress, mysql: config.mysql) { try runStep(step, in: site.path) }
+        let run = step ?? { try self.runStep($0, in: site.path) }
+        for command in CLI.wpSetupSteps(name: site.name, host: host, dir: site.path, wp: config.wordpress, mysql: config.mysql) { try run(command) }
     }
 
     /// Serves a folder as <name>.<tld> and applies the project values of its .corral.json (see `corral init`): the PHP
     /// version, HTTPS, and the database. The notes say what else happened, for the terminal or a notice in the app.
     /// A database that MySQL cannot create is a note, not an error: the site itself is linked.
-    func link(_ name: String, _ path: String) throws -> (site: Site, notes: [String]) {
+    /// saveLink: false for a folder that a parked folder serves already.
+    func link(_ name: String, _ path: String, saveLink: Bool = true) throws -> (site: Site, notes: [String]) {
         let folder = Site(name: name, path: path), project = folder.overrides
         if let error = folder.overridesError { throw CorralError("Invalid \(path)/.corral.json: \(error)") } // before a save: it would stop every later change
         var notes: [String] = []
-        config.links[name] = path
+        if saveLink { config.links[name] = path }
         if let v = project.phpVersion {
             if phpVersions()[v] != nil { config.isolated[name] = v }
             else { notes.append("PHP \(v) is not installed. Install it in Settings > PHP or with: corral php:install \(v). Then link the folder again.") }
@@ -106,10 +115,10 @@ extension Corral {
         return (site, notes)
     }
 
-    func setUpLaravel(_ site: Site) throws {
+    func setUpLaravel(_ site: Site, step: (([String]) throws -> Void)? = nil) throws {
         let host = "\(site.name).\(config.tld)"
         try setSecure(site, true)
-        try CLI.laravelSetup(name: site.name, host: host, dir: site.path, seed: false, mysql: config.mysql) { try self.runStep($0, in: site.path) }
+        try CLI.laravelSetup(name: site.name, host: host, dir: site.path, seed: false, mysql: config.mysql, runLive: step ?? { try self.runStep($0, in: site.path) })
     }
 
     /// Loads a SQL dump into the site's WordPress database, then moves its URLs to the site's own name.

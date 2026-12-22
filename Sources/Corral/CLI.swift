@@ -192,6 +192,52 @@ enum CLI {
                 try text.write(toFile: site.path + "/.corral.json", atomically: true, encoding: .utf8)
                 print("Wrote \(site.path)/.corral.json. On a new clone, `corral link` applies it.")
                 print(text, terminator: "")
+            case "delete":
+                let site = try siteArgument(corral, args.dropFirst().first { !$0.hasPrefix("--") }, cwd)
+                if let problem = corral.deleteProblem(site) { throw CorralError(problem) }
+                guard confirm(site.proxy == nil ? "Move \(site.path) to the Trash? Its database stays." : "Remove the proxy \(site.name)?", Set(args)) else { print("Nothing changed."); return 1 }
+                try corral.deleteSite(site)
+                print(site.proxy == nil ? "\(site.path) is in the Trash." : "Removed the proxy \(site.name).")
+            case "clone":
+                let noSetup = args.contains("--no-setup")
+                let (rest, _) = try options(args.dropFirst().filter { $0 != "--no-setup" }, [])
+                guard let url = rest.first else { throw CorralError("Usage: corral clone <repository> [folder] [--no-setup]") }
+                putBinFirst(corral)
+                let dir = corral.config.parked.contains(cwd) ? cwd : corral.config.parked.first ?? cwd
+                let (site, notes) = try corral.clone(url, folder: rest.dropFirst().first, into: dir, setUp: !noSetup) { command, folder in
+                    FileManager.default.changeCurrentDirectoryPath(folder)
+                    try runLive(command)
+                }
+                print("\(corral.url(site).absoluteString) -> \(site.path)")
+                notes.forEach { print($0) }
+            case "worktree":
+                let shared = args.contains("--shared-database")
+                let (rest, _) = try options(args.dropFirst().filter { $0 != "--shared-database" }, [])
+                guard let branch = rest.first else { throw CorralError("Usage: corral worktree <branch> [site] [--shared-database]") }
+                let (tree, notes) = try corral.addWorktree(try siteArgument(corral, rest.dropFirst().first, cwd), branch: branch, database: !shared)
+                print("\(corral.url(tree).absoluteString) -> \(tree.path)")
+                notes.forEach { print($0) }
+            case "worktree:remove":
+                let tree = try siteArgument(corral, args.dropFirst().first { !$0.hasPrefix("--") }, cwd)
+                guard tree.parent != nil else { throw CorralError("\(tree.name) is not a Git worktree.") }
+                let database = args.contains("--keep-database") ? nil : corral.ownDatabase(tree)
+                guard confirm("Remove \(tree.path)\(database.map { " and drop its database \($0)" } ?? "")? This cannot be undone. The branch stays.", Set(args)) else { print("Nothing changed."); return 1 }
+                try corral.removeWorktree(tree, dropDatabase: database != nil).forEach { print($0) }
+                print("Removed \(tree.name).")
+            case "favorite", "unfavorite":
+                let site = try siteArgument(corral, arg1, cwd)
+                if args[0] == "favorite" { corral.config.favorites.insert(site.name) } else { corral.config.favorites.remove(site.name) }
+                try corral.save()
+            case "group":
+                guard let arg1 else {
+                    for (name, sites) in Dictionary(grouping: corral.config.groups, by: \.value).sorted(by: { $0.key < $1.key }) { print("\(name)\t\(sites.map(\.key).sorted().joined(separator: ", "))") }
+                    break
+                }
+                corral.config.groups[try siteArgument(corral, arg2, cwd).name] = arg1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : arg1
+                try corral.save()
+            case "ungroup":
+                corral.config.groups[try siteArgument(corral, arg1, cwd).name] = nil
+                try corral.save()
             case "unlink":
                 let site = try corral.site(named: arg1)
                 corral.config.links[site.name] = nil
@@ -818,6 +864,55 @@ enum CLI {
         """, "--", action, name]
     }
 
+    /// Copies a MySQL database with PHP, so no mysqldump is needed: the tables with their keys, the rows, and the views.
+    /// SHOW CREATE TABLE keeps the foreign keys, which CREATE TABLE … LIKE drops. A failed copy is removed again.
+    // ponytail: no triggers, procedures or events. The output names them, so nobody misses them in silence.
+    static func copyDatabase(_ php: [String], _ mysql: MySQLSettings, _ from: String, _ to: String) -> [String] {
+        mysql.env + php + ["-r", #"""
+        mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+        [, $from, $to] = $argv;
+        $host = getenv('DB_HOST'); $port = 3306;
+        if (str_contains($host, ':')) { [$host, $port] = explode(':', $host, 2); }
+        $q = fn ($name) => '`' . str_replace('`', '``', $name) . '`';
+        $made = false;
+        try {
+            $db = new mysqli($host, getenv('DB_USER'), getenv('DB_PASSWORD'), '', (int) $port);
+            $one = fn ($sql) => $db->query($sql)->fetch_row();
+            $charset = $one("SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '" . $db->real_escape_string($from) . "'")
+                ?? throw new RuntimeException("No database $from.");
+            $db->query("CREATE DATABASE {$q($to)} CHARACTER SET $charset[0] COLLATE $charset[1]");
+            $made = true;
+            $db->select_db($to);
+            $db->query("SET foreign_key_checks = 0, unique_checks = 0, sql_mode = 'NO_AUTO_VALUE_ON_ZERO'");
+            $tables = 0; $views = [];
+            foreach ($db->query("SHOW FULL TABLES FROM {$q($from)}")->fetch_all() as [$table, $type]) {
+                if ($type === 'VIEW') { $views[] = $table; continue; }
+                $db->query($one("SHOW CREATE TABLE {$q($from)}.{$q($table)}")[1]);
+                $columns = [];
+                foreach ($db->query("SHOW COLUMNS FROM {$q($from)}.{$q($table)}") as $c) {
+                    if (!preg_match('/\b(VIRTUAL|STORED|PERSISTENT) GENERATED\b/i', $c['Extra'])) $columns[] = $q($c['Field']);
+                }
+                $columns = implode(', ', $columns);
+                $db->query("INSERT INTO {$q($table)} ($columns) SELECT $columns FROM {$q($from)}.{$q($table)}");
+                $tables++;
+            }
+            for ($left = count($views) + 1; $views && $left > 0; $left--) { // a view can use another view
+                foreach ($views as $i => $view) {
+                    try { $db->query(str_replace($q($from) . '.', $q($to) . '.', $one("SHOW CREATE VIEW {$q($from)}.{$q($view)}")[1])); unset($views[$i]); }
+                    catch (mysqli_sql_exception $e) { if ($left === 1) throw $e; }
+                }
+            }
+            $schema = $db->real_escape_string($from);
+            $extra = $one("SELECT (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = '$schema') + (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '$schema')")[0];
+            echo "Copied $tables tables of $from to $to.", $extra ? " $extra triggers and procedures are not copied." : '', PHP_EOL;
+        } catch (Throwable $e) {
+            if ($made) $db->query("DROP DATABASE {$q($to)}");
+            fwrite(STDERR, 'MySQL on ' . getenv('DB_HOST') . ' (user ' . getenv('DB_USER') . '): ' . $e->getMessage() . PHP_EOL);
+            exit(1);
+        }
+        """#, "--", from, to]
+    }
+
     /// The database of a site: DB_DATABASE in .env, DB_NAME in wp-config.php, or the name that laravel:setup or wp:setup gives it.
     static func siteDatabase(_ site: Site) -> String {
         configuredDatabase(site) ?? dbName(Corral.wordPressContent(site.path) == nil ? "" : "wp_", site.name)
@@ -1045,7 +1140,7 @@ enum CLI {
                 else if i + 1 < args.count { values[String(parts[0])] = args[i + 1]; i += 1 }
                 else { throw CorralError("\(word) needs a value.") }
             } else if word.hasPrefix("--") {
-                throw CorralError("Unknown option \(word). Use \(keys.sorted().map { "--" + $0 }.joined(separator: ", ")).")
+                throw CorralError("Unknown option \(word).\(keys.isEmpty ? "" : " Use \(keys.sorted().map { "--" + $0 }.joined(separator: ", ")).")")
             } else { rest.append(word) }
             i += 1
         }

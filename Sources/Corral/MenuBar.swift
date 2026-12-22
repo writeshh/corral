@@ -103,6 +103,8 @@ struct Snapshot: Sendable {
     var herdFound = false
     var dumps = false
     var directoryListing = false
+    var favorites: Set<String> = []
+    var groups: [String: String] = [:]
     var queries = false
     var wordpress = WordPressDefaults()
     var mysql = MySQLSettings()
@@ -139,6 +141,8 @@ struct Snapshot: Sendable {
         herdFound = Corral.herdFound
         dumps = c.config.dumps
         directoryListing = c.config.directoryListing
+        favorites = c.config.favorites
+        groups = c.config.groups
         queries = c.config.queries
         wordpress = c.config.wordpress
         mysql = c.config.mysql
@@ -897,6 +901,10 @@ struct Panel: View {
         VStack(alignment: .leading, spacing: 2) {
             MenuRow(title: "Open Corral", symbol: "macwindow", shortcut: "⌘O", action: openMain).keyboardShortcut("o")
             MenuRow(title: "Insights", symbol: "chart.bar", shortcut: "⌘I") { section = insightsTab; openMain() }.keyboardShortcut("i")
+            HoverRow {
+                Menu { RecentSitesMenu(model: model) } label: { MenuRowLabel(title: "Recent Sites", symbol: "clock", chevron: true) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            }
             // A menu with the row's own label, so its symbol and title line up with the other rows.
             HoverRow {
                 Menu { GlobalPHPMenu(model: model) } label: {
@@ -1096,7 +1104,7 @@ struct SiteActions: View {
 
     var body: some View {
         let site = row.site
-        if includesOpen { Button("Open in Browser", systemImage: "safari") { NSWorkspace.shared.open(row.url) } }
+        if includesOpen { Button("Open in Browser", systemImage: "safari") { model.open(row) } }
         Button("Copy URL", systemImage: "doc.on.doc") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(row.url.absoluteString, forType: .string)

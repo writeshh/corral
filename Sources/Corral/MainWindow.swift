@@ -95,9 +95,11 @@ struct MainView: View {
             if section == "sites" {
                 // Return opens the first match: type a few letters, press Return, and the site opens.
                 SearchField(text: $model.filter) {
-                    if let first = model.snap.rows.first(where: { $0.host.localizedCaseInsensitiveContains(model.filter) }) { NSWorkspace.shared.open(first.url) }
+                    if let first = model.snap.rows.first(where: { $0.host.localizedCaseInsensitiveContains(model.filter) }) { model.open(first) }
                 }
                 .frame(width: 240)
+                Button(action: model.cloneRepository) { Label("Clone…", systemImage: "square.and.arrow.down") }.buttonStyle(CorralButtonStyle())
+                    .help("Clone a Git repository and serve it")
                 Button(action: model.park) { Label("Park Folder…", systemImage: "folder.badge.plus") }.buttonStyle(CorralButtonStyle())
             }
             if section == "logs" {
@@ -283,16 +285,19 @@ struct SitesView: View {
         }
     }
 
-    /// Sites under the parked folder that holds them, in parked order. Linked folders and proxies come last.
+    /// Favorites first, then the user's own groups. The other sites are under the parked folder that holds them, in parked order.
+    /// Linked folders and proxies come last. A site is in one group only.
     private func groups(_ rows: [Snapshot.Row]) -> [(key: String, title: String, rows: [Snapshot.Row])] {
         var byKey: [String: [Snapshot.Row]] = [:]
         for row in rows {
             let parent = (row.site.path as NSString).deletingLastPathComponent
-            let key = row.site.proxy != nil ? "Proxies" : model.snap.parked.contains(parent) ? parent : "Linked"
+            let key = model.snap.favorites.contains(row.id) ? "Favorites" : model.snap.groups[row.id].map { "group:" + $0 }
+                ?? (row.site.proxy != nil ? "Proxies" : model.snap.parked.contains(parent) ? parent : "Linked")
             byKey[key, default: []].append(row)
         }
-        return (model.snap.parked + ["Linked", "Proxies"]).compactMap { key in
-            byKey[key].map { (key: key, title: key.hasPrefix("/") ? (key as NSString).lastPathComponent : key, rows: $0) }
+        let own = byKey.keys.filter { $0.hasPrefix("group:") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return (["Favorites"] + own + model.snap.parked + ["Linked", "Proxies"]).compactMap { key in
+            byKey[key].map { (key: key, title: key.hasPrefix("/") ? (key as NSString).lastPathComponent : key.hasPrefix("group:") ? String(key.dropFirst(6)) : key, rows: $0) }
         }
     }
 
@@ -398,7 +403,7 @@ struct SiteRow: View {
                 .frame(width: 220, alignment: .leading)
             // The actions show on hover and on selection. The context menu has the same items.
             HStack(spacing: 2) {
-                Button { NSWorkspace.shared.open(row.url) } label: { Image(systemName: "arrow.up.right.square") }
+                Button { model.open(row) } label: { Image(systemName: "arrow.up.right.square") }
                     .buttonStyle(.borderless)
                     .help("Open in Browser")
                     .accessibilityLabel("Open \(row.host) in the browser")
@@ -416,7 +421,7 @@ struct SiteRow: View {
         .frame(height: 32)
         .background(selected ? Color.brandSoft : hover.on ? Color.surfaceHover : .clear, in: .rect(cornerRadius: 6))
         .contentShape(.rect)
-        .onTapGesture(count: 2) { NSWorkspace.shared.open(row.url) }
+        .onTapGesture(count: 2) { model.open(row) }
         .onTapGesture(perform: select)
         .onHover { hover.on = $0 }
         .contextMenu { menuItems }
@@ -428,6 +433,8 @@ struct SiteRow: View {
         SiteActions(row: row, model: model)
         Divider()
         SiteSettings(row: row, model: model)
+        Divider()
+        SiteOrganize(row: row, model: model)
     }
 }
 
@@ -503,6 +510,8 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Park Folder…", action: model.park).keyboardShortcut("p", modifiers: [.command, .shift])
             Button("Link Folder…", action: model.link).keyboardShortcut("l", modifiers: [.command, .shift])
+            Button("Clone Repository…", action: model.cloneRepository).keyboardShortcut("n", modifiers: [.command, .shift])
+            Menu("Recent Sites") { RecentSitesMenu(model: model) }
         }
         CommandGroup(after: .textEditing) {
             // On the Commands page, ⌘F filters the commands. In Logs, it searches the logs. Elsewhere it goes to Sites and filters the sites.

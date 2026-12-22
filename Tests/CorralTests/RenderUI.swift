@@ -45,6 +45,8 @@ func renderUI() async throws {
     c.config.secured = ["acme-shop", "crm", "newsroom", "blog"]
     c.config.isolated = ["billing-api": "8.4"]
     c.config.proxies = ["storefront": "http://127.0.0.1:3000"]
+    c.config.favorites = ["blog", "acme-shop"]
+    c.config.groups = ["crm": "Clients", "helpdesk": "Clients"]
     c.config.mail = true
     c.config.queries = true
     try c.save()
@@ -142,6 +144,19 @@ func renderUI() async throws {
             }
             window.orderOut(nil)
         }
+    }
+    if only.isEmpty || "dialog-clone".contains(only) {
+        let alert = Model.cloneQuestion([work, personal]).question.alert
+        alert.window.appearance = NSAppearance(named: .aqua) // the picture has no background, so dark text shows
+        alert.layout()
+        let view = try #require(alert.window.contentView)
+        alert.window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
+        alert.window.orderFrontRegardless()
+        try await Task.sleep(for: .seconds(0.8))
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out + "/dialog-clone.png"))
+        alert.window.orderOut(nil)
     }
     // The search saw every file, and it runs again when a file grows.
     if only.isEmpty || "insights-logs-search".contains(only) {

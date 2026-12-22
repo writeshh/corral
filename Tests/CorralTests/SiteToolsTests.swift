@@ -60,6 +60,79 @@ private func tempDir() throws -> String {
     #expect(!c.hasOwnCert(site) && !FileManager.default.fileExists(atPath: c.certPath(site)))
 }
 
+// Never call deleteSite here for a folder outside tmp: if a guard breaks, the test itself would move that folder to the Trash.
+@Test func deleteSites() throws {
+    let tmp = try tempDir()
+    defer { try? FileManager.default.removeItem(atPath: tmp) }
+    let c = Corral(home: tmp + "/Sites/tools/corral")
+    for dir in ["shop", "tools", "mono/api"] { try FileManager.default.createDirectory(atPath: "\(tmp)/Sites/\(dir)", withIntermediateDirectories: true) }
+    c.config.parked = [tmp + "/Sites"]
+    c.config.links = ["api": tmp + "/Sites/mono/api", "everything": tmp]
+    c.config.proxies = ["front": "http://127.0.0.1:3000"]
+    c.config.favorites = ["front", "shop"]
+    c.config.groups = ["front": "Clients"]
+    let problem = { (name: String) in c.deleteProblem(try c.site(named: name)) }
+    for name in ["shop", "front", "api"] { #expect(try problem(name) == nil) }
+    #expect(try problem("mono")?.contains("also holds the site api") == true)
+    #expect(try problem("tools")?.contains("Corral's own files") == true)
+    #expect(try problem("everything") != nil)
+    #expect(c.deleteProblem(Site(name: "me", path: NSHomeDirectory())) != nil) // only asks
+    #expect(throws: CorralError.self) { try c.deleteSite(try c.site(named: "mono")) }
+    #expect(FileManager.default.fileExists(atPath: tmp + "/Sites/mono/api"))
+    try c.deleteSite(try c.site(named: "front")) // a proxy: only settings
+    #expect(c.config.proxies.isEmpty && c.config.groups.isEmpty && c.config.favorites == ["shop"])
+}
+
+@Test func cloneAndWorktree() throws {
+    let tmp = try tempDir()
+    defer { try? FileManager.default.removeItem(atPath: tmp) }
+    #expect(Corral.cloneFolder("git@github.com:acme/blog.git") == "blog" && Corral.cloneFolder("https://x.y/acme/shop/") == "shop")
+    #expect(Corral.cloneFolder("") == nil && Corral.cloneFolder("https://x.y/..") == nil)
+
+    let git = { (args: [String], dir: String) in _ = try Corral.sh("/usr/bin/git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"] + args) }
+    let origin = tmp + "/origin"
+    try FileManager.default.createDirectory(atPath: origin + "/public", withIntermediateDirectories: true)
+    try ".env\n/vendor\n/public/storage\n/storage/*.sqlite\n*.log\n/public/hot\n".write(toFile: origin + "/.gitignore", atomically: true, encoding: .utf8)
+    try #"{"aliases": ["store"]}"#.write(toFile: origin + "/.corral.json", atomically: true, encoding: .utf8)
+    try "<?php".write(toFile: origin + "/public/index.php", atomically: true, encoding: .utf8)
+    try git(["init", "-q", "-b", "main"], origin)
+    try git(["add", "-A"], origin)
+    try git(["commit", "-qm", "init"], origin)
+
+    let c = Corral(home: tmp + "/home"), sites = tmp + "/Sites"
+    c.config.parked = [sites]
+    let step = { (argv: [String], dir: String) in _ = try Corral.sh("/usr/bin/env", ["-C", dir] + argv) }
+    let site = try c.clone(origin, folder: "shop", into: sites, setUp: true, step: step).site
+    #expect(site.path == sites + "/shop" && c.config.links.isEmpty) // parked: no link
+    #expect(throws: CorralError.self) { try c.clone(origin, folder: "shop", into: sites, setUp: false, step: step) }
+    #expect(throws: CorralError.self) { try c.clone(origin, folder: "../x", into: sites, setUp: false, step: step) }
+
+    // The files that Git ignores: some go along, some do not.
+    try FileManager.default.createDirectory(atPath: site.path + "/vendor/bin", withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(atPath: site.path + "/storage/app/public", withIntermediateDirectories: true)
+    try "APP_URL=http://shop.test\nDB_CONNECTION=sqlite\nDB_DATABASE=\(site.path)/storage/db.sqlite\n".write(toFile: site.path + "/.env", atomically: true, encoding: .utf8)
+    for file in ["vendor/autoload.php", "storage/db.sqlite", "debug.log", "public/hot"] { try "x".write(toFile: site.path + "/" + file, atomically: true, encoding: .utf8) }
+    try FileManager.default.createSymbolicLink(atPath: site.path + "/public/storage", withDestinationPath: site.path + "/storage/app/public")
+
+    #expect(throws: (any Error).self) { try c.addWorktree(site, branch: "--detach") }
+    let (tree, notes) = try c.addWorktree(site, branch: "feature/login")
+    let read = { try String(contentsOfFile: tree.path + "/" + $0, encoding: .utf8) }
+    #expect(tree.name == "feature-login.shop" && tree.path == site.path + "/.worktrees/feature-login" && notes.isEmpty)
+    #expect(try read(".env") == "APP_URL=http://feature-login.shop.test\nDB_CONNECTION=sqlite\nDB_DATABASE=\(tree.path)/storage/db.sqlite\n")
+    for file in ["vendor/autoload.php", "storage/db.sqlite"] { #expect(try read(file) == "x") }
+    #expect(!FileManager.default.fileExists(atPath: tree.path + "/debug.log") && !FileManager.default.fileExists(atPath: tree.path + "/public/hot"))
+    #expect(try FileManager.default.destinationOfSymbolicLink(atPath: tree.path + "/public/storage") == tree.path + "/storage/app/public")
+    #expect(try Corral.sh("/usr/bin/git", ["-C", site.path, "status", "--porcelain"]).isEmpty) // .worktrees does not show
+    #expect(throws: CorralError.self) { try c.addWorktree(site, branch: "feature/login") }
+    #expect(c.deleteProblem(site)?.contains("worktree") == true && c.deleteProblem(tree)?.contains("worktree:remove") == true)
+
+    try "new".write(toFile: tree.path + "/work.php", atomically: true, encoding: .utf8)
+    #expect(throws: CorralError.self) { try c.removeWorktree(tree, dropDatabase: false) } // work that is not committed
+    try FileManager.default.removeItem(atPath: tree.path + "/work.php")
+    #expect(try c.removeWorktree(tree, dropDatabase: false).isEmpty && !c.sites().contains { $0.name == tree.name })
+    #expect(!FileManager.default.fileExists(atPath: tree.path))
+}
+
 @Test func valetDriverConfig() throws {
     let tmp = try tempDir()
     defer { try? FileManager.default.removeItem(atPath: tmp) }

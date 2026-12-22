@@ -9,6 +9,8 @@ struct Config: Codable, Equatable {
     var links: [String: String] = [:]    // site name -> directory
     var secured: Set<String> = []
     var ownCerts: Set<String> = []       // secured sites with a certificate that the user gave. Corral does not renew these.
+    var favorites: Set<String> = []      // site names, first in the site list
+    var groups: [String: String] = [:]   // site name -> the user's own group in the site list
     var directoryListing = false         // list the files of a folder without an index file
     var loopback = Corral.defaultLoopback // the address of every site. See setLoopback.
     var isolated: [String: String] = [:] // site name -> PHP version
@@ -38,6 +40,8 @@ struct Config: Codable, Equatable {
         links = try c.decodeIfPresent([String: String].self, forKey: .links) ?? d.links
         secured = try c.decodeIfPresent(Set<String>.self, forKey: .secured) ?? d.secured
         ownCerts = try c.decodeIfPresent(Set<String>.self, forKey: .ownCerts) ?? d.ownCerts
+        favorites = try c.decodeIfPresent(Set<String>.self, forKey: .favorites) ?? d.favorites
+        groups = try c.decodeIfPresent([String: String].self, forKey: .groups) ?? d.groups
         directoryListing = try c.decodeIfPresent(Bool.self, forKey: .directoryListing) ?? d.directoryListing
         // The address goes into scripts that run as root, so a bad value in config.json never gets there.
         loopback = try c.decodeIfPresent(String.self, forKey: .loopback).flatMap { Corral.loopbackProblem($0) == nil ? $0 : nil } ?? d.loopback
@@ -339,10 +343,12 @@ final class Corral: @unchecked Sendable {
             guard fm.fileExists(atPath: path) else { return nil } // deleted without `git worktree remove`
             let head = (try? String(contentsOfFile: "\(dir)/\(id)/HEAD", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let branch = head.hasPrefix("ref: refs/heads/") ? String(head.dropFirst("ref: refs/heads/".count)) : (path as NSString).lastPathComponent
-            let label = slug(branch).replacingOccurrences(of: ".", with: "-")
+            let label = worktreeLabel(branch)
             return label.isEmpty ? nil : (label, path)
         }
     }
+
+    static func worktreeLabel(_ branch: String) -> String { slug(branch).replacingOccurrences(of: ".", with: "-") }
 
     /// HTTPS is on for the site, or for the site that a worktree belongs to.
     func isSecured(_ site: Site) -> Bool {
