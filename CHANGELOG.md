@@ -19,6 +19,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The toolbar of Insights > Logs fits in a small window. Long site and file names get shorter there. Before, the Clear button was cut off.
 - nginx errors that differ only in the connection number count as equal in Insights > Logs.
 - A link to a folder with an invalid `.corral.json` is refused. Before, Corral saved the link, and then every later change failed until the file was correct.
 - Some Laravel test runs with Pest recorded nothing in Insights > Requests. Composer's class loader ran before the one that Corral uses to find Laravel.

@@ -306,6 +306,7 @@ struct ChoiceMenu: View {
     let title: String // for VoiceOver
     @Binding var selection: String
     let options: [(String, String)] // value, label
+    var shrinks = false // a long label gets shorter when there is no room
 
     var body: some View {
         Menu {
@@ -314,7 +315,7 @@ struct ChoiceMenu: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Text(options.first { $0.0 == selection }?.1 ?? "None").lineLimit(1)
+                Text(options.first { $0.0 == selection }?.1 ?? "None").lineLimit(1).truncationMode(.middle)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.inkMuted)
             }
             .font(.system(size: 13, weight: .medium))
@@ -327,7 +328,7 @@ struct ChoiceMenu: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .fixedSize()
+        .fixedSize(horizontal: !shrinks, vertical: true)
         .accessibilityLabel(title)
     }
 }

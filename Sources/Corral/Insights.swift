@@ -492,7 +492,7 @@ struct LogsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The label of Follow Browser goes first when the window is narrow.
+            // When the window is narrow, the label of Follow Browser goes first. Then the site and file names get shorter.
             ViewThatFits(in: .horizontal) {
                 toolbar(compact: false)
                 toolbar(compact: true)
@@ -549,13 +549,15 @@ struct LogsView: View {
         HStack(spacing: 8) {
             Button { log.picking = true } label: {
                 HStack(spacing: 6) {
-                    Text(sites.first { $0.name == log.site }?.host ?? "Corral only").lineLimit(1).truncationMode(.middle).frame(maxWidth: 170).fixedSize()
+                    Text(sites.first { $0.name == log.site }?.host ?? "Corral only").lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: compact ? nil : 170).fixedSize(horizontal: !compact, vertical: true)
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.inkMuted)
                 }
             }
             .popover(isPresented: $log.picking, arrowEdge: .bottom) { SitePicker(sites: sites, log: log) }
+            .help(sites.first { $0.name == log.site }?.host ?? "")
             .accessibilityLabel("Site")
-            ChoiceMenu(title: "File", selection: $log.file, options: fileOptions)
+            ChoiceMenu(title: "File", selection: $log.file, options: fileOptions, shrinks: compact)
                 .help((log.file as NSString).abbreviatingWithTildeInPath)
                 .disabled(!log.search.isEmpty) // a search reads every file
             Tabs(items: [("", "All", ""), ("warning", "Warnings", ""), ("error", "Errors", "")], selection: $level,
@@ -572,7 +574,7 @@ struct LogsView: View {
                 .disabled(log.file.isEmpty)
                 .help("Show in Finder")
                 .accessibilityLabel("Show in Finder")
-            Button("Clear", action: log.clear).disabled(log.text.isEmpty || !log.search.isEmpty).help("Hide the lines up to now. The file does not change.")
+            Button("Clear", action: log.clear).fixedSize().disabled(log.text.isEmpty || !log.search.isEmpty).help("Hide the lines up to now. The file does not change.")
         }
     }
 }

@@ -22,7 +22,7 @@ func renderUI() async throws {
 
     // Sites in two parked folders: Laravel, WordPress and plain PHP.
     let work = tmp + "/Work", personal = tmp + "/Personal"
-    for (dir, names) in [(work, ["acme-shop", "billing-api", "crm", "helpdesk", "intranet", "newsroom"]), (personal, ["blog", "portfolio", "recipes"])] {
+    for (dir, names) in [(work, ["acme-shop", "billing-api", "crm", "helpdesk", "intranet", "newsroom"]), (personal, ["blog", "northwind-customer-portal", "recipes"])] {
         for name in names { try fm.createDirectory(atPath: "\(dir)/\(name)/public", withIntermediateDirectories: true) }
     }
     for laravel in ["\(work)/billing-api", "\(work)/crm", "\(work)/helpdesk"] { fm.createFile(atPath: laravel + "/artisan", contents: nil) }
@@ -79,11 +79,11 @@ func renderUI() async throws {
 
     // A search over two logs of a site and Corral's own, with equal entries grouped.
     let logs = LogState(), search = LogState()
-    let storage = work + "/billing-api/storage/logs"
+    let storage = personal + "/northwind-customer-portal/storage/logs"
     try fm.createDirectory(atPath: storage, withIntermediateDirectories: true)
     let failed = { (day: Int, id: Int) in "[2026-11-\(day) 09:12:0\(id % 10)] local.ERROR: Connection refused by the payment server\n#0 app/Billing.php(\(id)): charge()\n" }
-    for day in [9, 10] { try (failed(day, 1) + "[2026-11-\(day) 09:12:02] local.INFO: Invoice sent\n" + failed(day, 3)).write(toFile: "\(storage)/laravel-2026-11-\(day).log", atomically: true, encoding: .utf8) }
-    search.site = "billing-api"
+    for day in [11, 10] { try (failed(day, 1) + "[2026-11-\(day) 09:12:02] local.INFO: Invoice sent\n" + failed(day, 3)).write(toFile: "\(storage)/laravel-2026-11-\(day).log", atomically: true, encoding: .utf8) }
+    search.site = "northwind-customer-portal" // long names: the toolbar must fit in the smallest window
     search.search = "refused"
     UserDefaults.standard.set(true, forKey: "logGroup")
     defer { for key in ["logSite", "logFile", "logGroup", "mainSection"] { UserDefaults.standard.removeObject(forKey: key) } }
@@ -144,9 +144,9 @@ func renderUI() async throws {
     // The search saw every file, and it runs again when a file grows.
     if only.isEmpty || "insights-logs-search".contains(only) {
         #expect(search.found.map { $0.entries.count } == [2, 2, 1] && !search.searching)
-        let handle = try #require(FileHandle(forWritingAtPath: storage + "/laravel-2026-11-9.log"))
+        let handle = try #require(FileHandle(forWritingAtPath: storage + "/laravel-2026-11-10.log"))
         try handle.seekToEnd()
-        try handle.write(contentsOf: Data(failed(9, 5).utf8))
+        try handle.write(contentsOf: Data(failed(10, 5).utf8))
         search.reload()
         try await Task.sleep(for: .seconds(0.8))
         #expect(search.found.map { $0.entries.count }.sorted() == [1, 2, 3])
