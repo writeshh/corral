@@ -419,8 +419,9 @@ struct QueriesView: View {
             }
             if let caller = q.caller, !caller.isEmpty {
                 // Laravel gives file:line of the first frame outside vendor/. WordPress gives function names.
-                if let colon = caller.lastIndex(of: ":"), caller.hasPrefix("/") {
-                    Button((caller as NSString).abbreviatingWithTildeInPath) { NSWorkspace.shared.open(URL(fileURLWithPath: String(caller[..<colon]))) }
+                if let place = Editor.position(caller) {
+                    Button((caller as NSString).abbreviatingWithTildeInPath) { model.openFile(place.file, line: place.line) }
+                        .help("Open line \(place.line) in the editor")
                         .buttonStyle(.link).font(.caption).lineLimit(1).truncationMode(.head)
                 } else {
                     Text(caller).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)

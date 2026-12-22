@@ -387,6 +387,8 @@ struct GeneralTab: View {
     @ObservedObject var model: Model
     @StateObject private var domains = DomainDraft()
     @AppStorage("showInDock") private var showInDock = false
+    @AppStorage("editor") private var editor = ""
+    private let editors = Editor.all.map { ($0.id, $0.name) }
 
     var body: some View {
         SettingsPage {
@@ -404,6 +406,11 @@ struct GeneralTab: View {
             Card {
                 ToggleRow("Show Corral in the Dock", help: "Corral always shows in the Dock and in ⌘-Tab while a Corral window is open. Turn this on to keep it there.", isOn: $showInDock)
                     .onChange(of: showInDock) { Dock.update() }
+            }
+            Card {
+                SettingRow("Open files in", help: "A click on a file in Insights opens it here, at the line. Default app is the app that opens .php files on this Mac.") {
+                    ChoiceMenu(title: "Open files in", selection: $editor, options: [("", "Default app")] + editors)
+                }
             }
             Card {
                 FieldRow("Main TLD", help: "Each site answers <site>.<TLD> for every TLD.", text: $domains.tld)

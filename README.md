@@ -147,7 +147,7 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral status` | Show the state of each service. |
 | `corral trust` | Add the local CA to your login keychain. |
 | `corral update` | Install the newest release from GitHub. |
-| `corral app [--login on\|off] [--dock on\|off] [--auto-update on\|off]` | Open Corral at login, show it in the Dock, and install updates automatically, as in Settings. Without options, show them. |
+| `corral app [--login on\|off] [--dock on\|off] [--auto-update on\|off] [--editor name\|default]` | Open Corral at login, show it in the Dock, install updates automatically, and choose the editor that Insights opens files in, as in Settings. Without options, show them. |
 | `corral install` | Configure DNS and ports 80 and 443. |
 | `corral takeover` | Send `.test` to Corral in place of Laravel Herd. |
 | `corral tld [name] [--extra a,b]` | Set the main TLD and the extra TLDs, as in Settings > General. Without options, show them. |
@@ -277,6 +277,8 @@ To open Corral at login, turn on Settings > General > "Open Corral at login".
 ## Insights
 
 Insights shows information from your sites. All of it stays on your Mac.
+
+A click on a file in Dumps, Logs, or Requests opens it in your editor at the line. Corral uses the app that opens `.php` files on your Mac. To use another one, choose it in Settings > General > Open files in, or run `corral app --editor Cursor`. The line works with VS Code and the editors made from it (Cursor, Windsurf, VSCodium, Antigravity), PhpStorm and other JetBrains editors, Sublime Text, Zed, and Xcode. Other apps open the file without the line.
 
 - **Dumps**: turn on "Send dump() to Corral". Then `dump()` and `dd()` in Laravel and Symfony sites show in Insights, not in the page. Corral uses the server mode of Symfony VarDumper on port 9912. Insights keeps the newest 1000 dumps.
 - **Logs**: the Laravel logs in `storage/logs`, the WordPress `wp-content/debug.log`, and the nginx and PHP-FPM logs. Insights reads the file again every 2 seconds. Each entry shows its time, level and message, and a filter shows only warnings or only errors. The search field (⌘F) searches all log files of the selected site and Corral's own logs, up to the newest 16 MB of each file. Group Equal shows equal entries as one, with a count and the details of the newest.

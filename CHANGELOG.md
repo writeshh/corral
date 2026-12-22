@@ -6,6 +6,11 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- A click on a file in Insights opens it in your editor at the line: the source of a dump, the code that ran a query, and now also the files in log messages and stack frames. Before, only the file opened, and files in logs were plain text.
+- Settings > General > Open files in, and `corral app --editor`, choose the editor. By default, Corral uses the app that opens `.php` files.
+
 ## [0.13.0] - 2026-12-22
 
 ### Added

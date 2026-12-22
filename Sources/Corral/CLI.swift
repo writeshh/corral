@@ -517,7 +517,7 @@ enum CLI {
                 if let on = try onOff(arg1, "corral mail:catch [on|off]") { corral.config.mail = on; try corral.save() }
                 print("Mail catching \(corral.config.mail ? "on: the menu bar app receives mail on 127.0.0.1:2525" : "off").")
             case "app":
-                let (_, opts) = try options(Array(args.dropFirst()), ["login", "dock", "auto-update"])
+                let (_, opts) = try options(Array(args.dropFirst()), ["login", "dock", "auto-update", "editor"])
                 let defaults = appDefaults
                 for (option, key) in [("dock", "showInDock"), ("auto-update", "autoUpdate")] {
                     if let on = try onOff(opts[option], "corral app --\(option) on|off") { defaults.set(on, forKey: key) }
@@ -526,8 +526,16 @@ enum CLI {
                     guard Bundle.main.bundleIdentifier == appID else { throw CorralError("Run the corral command of Corral.app to change the login item.") }
                     try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
                 }
+                if let name = opts["editor"] {
+                    let all = Editor.all
+                    guard name == "default" || all.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
+                        throw CorralError("No editor \"\(name)\". Use default\(all.map { ", \"\($0.name)\"" }.joined()).")
+                    }
+                    defaults.set(all.first { $0.name.lowercased() == name.lowercased() }?.id ?? "", forKey: "editor")
+                }
+                let editor = Editor.all.first { $0.id == Editor.chosen }?.name ?? "the default app"
                 let login = SMAppService.mainApp.status == .enabled ? "on" : SMAppService.mainApp.status == .requiresApproval ? "needs approval in System Settings" : "off"
-                print("open at login \(login), show in Dock \(defaults.bool(forKey: "showInDock") ? "on" : "off"), install updates automatically \(defaults.object(forKey: "autoUpdate") as? Bool ?? true ? "on" : "off")")
+                print("open at login \(login), show in Dock \(defaults.bool(forKey: "showInDock") ? "on" : "off"), install updates automatically \(defaults.object(forKey: "autoUpdate") as? Bool ?? true ? "on" : "off"), open files in \(editor)")
             case "debug", "coverage":
                 var rest = Array(args.dropFirst())
                 if rest.first == "php" { rest.removeFirst() }

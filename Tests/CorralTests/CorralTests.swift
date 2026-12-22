@@ -1622,6 +1622,39 @@ import Testing
     #expect(c.config.links["broken"] == nil)
 }
 
+@Test func editorPlaces() throws {
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("corral-test-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: tmp) }
+    let fm = FileManager.default
+    func make(_ path: String, _ text: String = "", tool: Bool = false) throws {
+        try fm.createDirectory(atPath: (tmp + "/" + path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        fm.createFile(atPath: tmp + "/" + path, contents: Data(text.utf8), attributes: [.posixPermissions: tool ? 0o755 : 0o644])
+    }
+    // Each family of editors has its own command. Insiders names a tool that does not exist, so "code" counts.
+    try make("Cursor.app/Contents/Resources/app/product.json", #"{"applicationName": "cursor"}"#)
+    try make("Cursor.app/Contents/Resources/app/bin/cursor", tool: true)
+    try make("Insiders.app/Contents/Resources/app/product.json", #"{"applicationName": "code-insiders"}"#)
+    try make("Insiders.app/Contents/Resources/app/bin/code", tool: true)
+    try make("Sublime.app/Contents/SharedSupport/bin/subl", tool: true)
+    let command = { (app: String, id: String) in Editor.command(app: URL(fileURLWithPath: "\(tmp)/\(app).app"), id: id, file: "/s/a b.php", line: 7)?.map { $0.replacingOccurrences(of: tmp, with: "") } }
+    #expect(command("Cursor", "x") == ["/Cursor.app/Contents/Resources/app/bin/cursor", "--goto", "/s/a b.php:7"])
+    #expect(command("Insiders", "x") == ["/Insiders.app/Contents/Resources/app/bin/code", "--goto", "/s/a b.php:7"])
+    #expect(command("Sublime", "com.sublimetext.4") == ["/Sublime.app/Contents/SharedSupport/bin/subl", "/s/a b.php:7"])
+    #expect(command("PhpStorm", "com.jetbrains.PhpStorm") == ["/usr/bin/open", "-na", "/PhpStorm.app", "--args", "--line", "7", "/s/a b.php"])
+    #expect(command("TextEdit", "com.apple.TextEdit") == nil)
+
+    #expect(Editor.position("/s/Cart.php:41").map { "\($0.file) \($0.line)" } == "/s/Cart.php 41")
+    #expect(Editor.position("wp_head, do_action") == nil && Editor.position("/s/Cart.php") == nil)
+
+    // Links: a message, a stack frame, an absolute path. Not a missing file, not a host with a port, and nothing relative without a site.
+    try make("shop/app/Cart.php")
+    try make("shop/storefront.test")
+    let text = "Boom app/Cart.php:41 #0 app/Cart.php(12): f() (at \(tmp)/shop/app/Cart.php:3) app/Gone.php:5 storefront.test:80"
+    let links = { (root: String) in Editor.linked(text, root: root).runs.compactMap(\.link).map { "\(($0.path as NSString).lastPathComponent) \($0.fragment ?? "")" } }
+    #expect(links(tmp + "/shop") == ["Cart.php 41", "Cart.php 12", "Cart.php 3"] && links("") == ["Cart.php 3"])
+    #expect(String(Editor.linked(text, root: tmp + "/shop").characters) == text)
+}
+
 /// A PHP that Corral installed on this Mac. The recorder test needs one, so CI skips it.
 private let localPHP: String? = {
     let dir = NSHomeDirectory() + "/Library/Application Support/Corral/php"

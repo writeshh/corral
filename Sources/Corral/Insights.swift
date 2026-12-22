@@ -228,11 +228,10 @@ struct DumpsView: View {
                             Spacer()
                             Text(dump.time.formatted(date: .omitted, time: .standard)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         }
-                        if let colon = dump.source.lastIndex(of: ":") {
-                            let file = String(dump.source[..<colon])
-                            Button((dump.source as NSString).abbreviatingWithTildeInPath) { NSWorkspace.shared.open(URL(fileURLWithPath: file)) }
+                        if let place = Editor.position(dump.source) {
+                            Button((dump.source as NSString).abbreviatingWithTildeInPath) { model.openFile(place.file, line: place.line) }
                                 .buttonStyle(.link).font(.caption).lineLimit(1).truncationMode(.head)
-                                .help("Open \((file as NSString).lastPathComponent)")
+                                .help("Open line \(place.line) of \((place.file as NSString).lastPathComponent) in the editor")
                         }
                         Text(dump.styled).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(8)
@@ -404,11 +403,11 @@ struct LogEntry: Identifiable, Equatable {
         return s.contains(" on line ") ? s.replacingOccurrences(of: #" in (\S+) on line (\d+)$"#, with: " $1:$2", options: .regularExpression) : s
     }
 
-    /// The message for display: inline code on a raised ground, and a file position at the end in the quiet ink.
-    var styled: AttributedString {
+    /// The message for display: inline code on a raised ground, links on source files, and a file position at the end in the quiet ink.
+    func styled(root: String) -> AttributedString {
         var out = AttributedString()
         for (i, part) in message.split(separator: "`", omittingEmptySubsequences: false).enumerated() {
-            var piece = AttributedString(String(part))
+            var piece = Editor.linked(String(part), root: root)
             if i % 2 == 1 { piece.backgroundColor = .surfaceRaised }
             out += piece
         }
@@ -481,7 +480,7 @@ struct LogsView: View {
                         }
                         .font(.system(size: 12, weight: .medium))
                         .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 4)
-                        ForEach(entries.suffix(Self.resultLimit)) { LogLine(entry: $0) }
+                        ForEach(entries.suffix(Self.resultLimit)) { LogLine(entry: $0, root: log.root) }
                     }
                 }
                 .padding(.bottom, 8)
@@ -514,7 +513,7 @@ struct LogsView: View {
                     ScrollViewReader { proxy in
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(shown) { LogLine(entry: $0) }
+                                ForEach(shown) { LogLine(entry: $0, root: log.root) }
                             }
                             .padding(.vertical, 8)
                             Color.clear.frame(height: 1).id("end")
@@ -531,6 +530,7 @@ struct LogsView: View {
             }
         }
         .buttonStyle(CorralButtonStyle())
+        .openPlaces(model)
         .onAppear { log.target = site; if !files.contains(log.file) { log.file = files.first ?? "" }; log.follow() }
         .onDisappear(perform: log.unfollow)
         .task(id: followBrowser) {
@@ -582,6 +582,7 @@ struct LogsView: View {
 /// One log entry in the well: the time, the level as a word, the message, and a count for equal entries.
 struct LogLine: View {
     let entry: LogEntry
+    let root: String // the site folder: relative paths in the entry start there
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -590,8 +591,8 @@ struct LogLine: View {
                 .foregroundStyle(entry.level == .error ? Color.danger : entry.level == .warning ? Color.warning : Color.inkMuted)
                 .frame(width: 56, alignment: .leading)
             VStack(alignment: .leading, spacing: 0) {
-                Text(entry.styled)
-                if !entry.detail.isEmpty { Text(entry.detail.joined(separator: "\n")).foregroundStyle(Color.inkMuted) }
+                Text(entry.styled(root: root))
+                if !entry.detail.isEmpty { Text(Editor.linked(entry.detail.joined(separator: "\n"), root: root)).foregroundStyle(Color.inkMuted) }
             }
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)

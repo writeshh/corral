@@ -81,6 +81,8 @@ func renderUI() async throws {
     let logs = LogState(), search = LogState()
     let storage = personal + "/northwind-customer-portal/storage/logs"
     try fm.createDirectory(atPath: storage, withIntermediateDirectories: true)
+    try fm.createDirectory(atPath: personal + "/northwind-customer-portal/app", withIntermediateDirectories: true)
+    fm.createFile(atPath: personal + "/northwind-customer-portal/app/Billing.php", contents: nil)
     let failed = { (day: Int, id: Int) in "[2026-11-\(day) 09:12:0\(id % 10)] local.ERROR: Connection refused by the payment server\n#0 app/Billing.php(\(id)): charge()\n" }
     for day in [11, 10] { try (failed(day, 1) + "[2026-11-\(day) 09:12:02] local.INFO: Invoice sent\n" + failed(day, 3)).write(toFile: "\(storage)/laravel-2026-11-\(day).log", atomically: true, encoding: .utf8) }
     search.site = "northwind-customer-portal" // long names: the toolbar must fit in the smallest window
