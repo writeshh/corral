@@ -11,6 +11,10 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Link Folder in the app applies the `.corral.json` of the folder, like `corral link`: the PHP version, HTTPS, and the database. A notice shows the result.
 - Insights > Requests records every test of a Laravel test run (PHPUnit or Pest), each as its own entry with the name of the test. Before, it recorded only the first test.
 
+### Changed
+
+- Insights > Logs reads a log file about 16 times faster, so the window stays smooth while a large log grows.
+
 ### Fixed
 
 - A link to a folder with an invalid `.corral.json` is refused. Before, Corral saved the link, and then every later change failed until the file was correct.

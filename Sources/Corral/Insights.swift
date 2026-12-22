@@ -259,10 +259,10 @@ struct LogEntry: Identifiable, Equatable {
         for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
             var rest = Substring(line), stamp: Substring?
             if line.hasPrefix("["), let close = line.firstIndex(of: "]"), line.distance(from: line.startIndex, to: close) <= 40,
-               line[..<close].contains(/\d\d:\d\d:\d\d/) {
+               clock(line[..<close]) != nil {
                 stamp = line[line.index(after: line.startIndex)..<close]
                 rest = line[line.index(after: close)...]
-            } else if line.prefix(19).wholeMatch(of: /\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d/) != nil {
+            } else if line.first?.isNumber == true, line.prefix(19).wholeMatch(of: /\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d/) != nil {
                 stamp = line.prefix(19)
                 rest = line.dropFirst(19)
             }
@@ -272,22 +272,26 @@ struct LogEntry: Identifiable, Equatable {
                 continue
             }
             var entry = LogEntry(stamp: String(stamp))
-            if stamp.hasSuffix("UTC"), let date = utc.date(from: String(stamp)) {
+            if entry.stamp == entries.last?.stamp {
+                entry.time = entries[entries.count - 1].time // many entries share a second, and a DateFormatter is slow
+            } else if stamp.hasSuffix("UTC"), let date = utc.date(from: String(stamp)) {
                 entry.time = local.string(from: date)
-            } else if let match = stamp.firstMatch(of: /\d\d:\d\d:\d\d/) {
-                entry.time = String(match.output)
+            } else {
+                entry.time = clock(stamp) ?? ""
             }
             rest = rest.drop { $0 == " " }
             // "local.ERROR: ", "NOTICE: ", "[error] 401#0: ", "PHP Fatal error:  "
-            if let m = rest.prefixMatch(of: #/(?:[A-Za-z_]+\.)?(DEBUG|INFO|NOTICE|WARNING|ERROR|CRITICAL|ALERT|EMERGENCY): /#) {
-                entry.level = levels[m.1.lowercased()] ?? .plain
-                rest = rest[m.range.upperBound...]
-            } else if let m = rest.prefixMatch(of: #/\[(debug|info|notice|warn|error|crit|alert|emerg)\] (?:\d+#\d+: )?/#) {
-                entry.level = levels[String(m.1)] ?? .plain
-                rest = rest[m.range.upperBound...]
-            } else if let m = rest.prefixMatch(of: /PHP (Notice|Warning|Deprecated|Fatal error|Parse error):\s+/) {
-                entry.level = levels[m.1.lowercased()] ?? .plain
-                rest = rest[m.range.upperBound...]
+            if rest.hasPrefix("[") {
+                if let m = rest.prefixMatch(of: #/\[(debug|info|notice|warn|error|crit|alert|emerg)\] (?:\d+#\d+: )?/#) {
+                    entry.level = levels[String(m.1)] ?? .plain
+                    rest = rest[m.range.upperBound...]
+                }
+            } else if let colon = rest.prefix(60).firstIndex(of: ":"), rest[colon...].dropFirst().first?.isWhitespace == true {
+                let php = rest.hasPrefix("PHP "), word = php ? rest[..<colon].dropFirst(4) : rest[..<colon].split(separator: ".").last ?? ""
+                if php || word == word.uppercased(), let level = levels[word.lowercased()] {
+                    entry.level = level
+                    rest = rest[rest.index(after: colon)...].drop { $0.isWhitespace }
+                }
             }
             entry.message = clean(rest, root)
             entries.append(entry)
@@ -307,15 +311,30 @@ struct LogEntry: Identifiable, Equatable {
         return folded
     }
 
+    /// The first HH:MM:SS in a time stamp. Written by hand: a Regex here made a large log ten times slower to read.
+    private static func clock(_ s: Substring) -> String? {
+        let u = Array(s.utf8)
+        guard u.count >= 8 else { return nil }
+        for i in 0...(u.count - 8) where (0..<8).allSatisfy({ $0 % 3 == 2 ? u[i + $0] == 58 : (48...57).contains(u[i + $0]) }) {
+            return String(decoding: u[i..<(i + 8)], as: UTF8.self)
+        }
+        return nil
+    }
+
     /// Removes HTML tags and the site folder. "<code>x</code>" becomes "`x`", and " in file on line 12" becomes " file:12".
     private static func clean(_ text: Substring, _ root: String) -> String {
         var s = String(text)
         if !root.isEmpty { s = s.replacingOccurrences(of: root + "/", with: "") }
-        s = s.replacing(/<\/?code>/, with: "`").replacing(/<[^>]+>/, with: "")
-        for (entity, char) in [("&quot;", "\""), ("&#039;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] {
-            s = s.replacingOccurrences(of: entity, with: char)
+        if s.contains("<") {
+            for tag in ["<code>", "</code>"] { s = s.replacingOccurrences(of: tag, with: "`") }
+            s = s.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
         }
-        return s.replacing(#/ in (\S+) on line (\d+)$/#) { " \($0.1):\($0.2)" }
+        if s.contains("&") {
+            for (entity, char) in [("&quot;", "\""), ("&#039;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] {
+                s = s.replacingOccurrences(of: entity, with: char)
+            }
+        }
+        return s.contains(" on line ") ? s.replacingOccurrences(of: #" in (\S+) on line (\d+)$"#, with: " $1:$2", options: .regularExpression) : s
     }
 
     /// The message for display: inline code on a raised ground, and a file position at the end in the quiet ink.
