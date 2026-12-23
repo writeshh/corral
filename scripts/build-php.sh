@@ -58,17 +58,21 @@ rm -rf source buildroot
 
 # Installs missing build tools with Homebrew (for example bison and re2c).
 "$SPC" doctor --auto-fix --no-interaction
+# pinned <url> <sha256>: downloads a file, checks it, and prints the address of the local copy for static-php-cli.
+# The parallel download of static-php-cli sometimes cut a file short without an error.
+pinned() {
+    FILE="$WORK/pinned/$(basename "$1")"
+    curl -fsSL --retry 3 --create-dirs -o "$FILE" "$1"
+    echo "$2  $FILE" | shasum -a 256 -c - >/dev/null || { echo "Checksum mismatch: $1" >&2; exit 1; }
+    echo "file://$FILE"
+}
+XDEBUG_URL=$(pinned "$XDEBUG_URL" "$XDEBUG_SHA")
+OPENSSL_URL=$(pinned "$OPENSSL_URL" "$OPENSSL_SHA")
+IMAGICK_URL=$(pinned "$IMAGICK_URL" "$IMAGICK_SHA")
+[ -z "${MONGODB_URL:-}" ] || MONGODB_URL=$(pinned "$MONGODB_URL" "$MONGODB_SHA")
 "$SPC" download --with-php="$MINOR" --for-extensions="$EXTS,$SHARED" --for-libs="$LIBS" --without-suggests --parallel=6 --retry=3 \
     --ignore-cache=php-src,ext-xdebug,ext-imagick,ext-redis,ext-mongodb,openssl --custom-url="ext-xdebug:$XDEBUG_URL" --custom-url="ext-imagick:$IMAGICK_URL" --custom-url="openssl:$OPENSSL_URL" \
     ${MONGODB_URL:+--custom-url="ext-mongodb:$MONGODB_URL"} --no-interaction
-# verify <url> <sha256>: the custom URL downloads keep the file name of the URL.
-verify() {
-    echo "$2  downloads/$(basename "$1")" | shasum -a 256 -c - >/dev/null || { echo "Checksum mismatch: $(basename "$1")" >&2; exit 1; }
-}
-verify "$XDEBUG_URL" "$XDEBUG_SHA"
-verify "$OPENSSL_URL" "$OPENSSL_SHA"
-verify "$IMAGICK_URL" "$IMAGICK_SHA"
-[ -z "${MONGODB_URL:-}" ] || verify "$MONGODB_URL" "$MONGODB_SHA"
 # The bcmath code in PHP 8.1 uses old K&R C. Newer compilers default to C23 and reject it.
 if [ "$MINOR" = "8.1" ]; then
     export SPC_CMD_VAR_PHP_MAKE_EXTRA_CFLAGS="-g -fstack-protector-strong -fpic -fpie -fvisibility=hidden -Werror=unknown-warning-option --target=arm64-apple-darwin -O3 -std=gnu17"
