@@ -105,11 +105,24 @@ Corral writes small shell scripts to `bin/`:
 - `php` runs the global version.
 - `php84`, `php85`, and so on run a specific version.
 - `corral` is a link to the Corral binary.
+- `node`, `npm`, and `npx` choose a Node.js version for the current folder. See [Node.js](#nodejs).
 
 The scripts give the `php.ini` file of each static build to PHP.
 
 PHP accepts a `php.ini` file that is not valid, with exit code 0, and only prints warnings.
 So the settings window runs `php -c <new file> -r ''` and treats any output as an error.
+
+### Node.js
+
+`corral node:install` reads `index.json` from nodejs.org, downloads the archive for Apple silicon, and checks it with the `SHASUMS256.txt` of the release.
+Each version is in `node/v<version>/`, the same layout as nvm. So Corral also uses the versions in nvm's folder, and it only reads them.
+The LTS name of an installed version comes from its `node_version.h`, so `lts/*` works without a network connection.
+
+`bin/node`, `bin/npm`, and `bin/npx` are shell scripts. On each run, a script asks `corral node:bin` for the version of the current folder (approximately 15 ms).
+Without an answer, the script itself looks for the next `node` in `PATH`. So the user's own Node.js works, also when `Corral.app` is gone.
+The second line of each script is a mark. A script skips each file with this mark, so the scripts of two Corral copies never call each other without end.
+After `npm install -g`, the script runs `corral node:shims`, which writes a script for each command of the package.
+The version of a site is only in its `.nvmrc`. `config.json` holds the global version (`node`).
 
 ### Supervision
 
@@ -166,6 +179,7 @@ Both tools can run at the same time. Only one tool can get `.test` at a time.
 | File | Contents |
 |---|---|
 | `Sources/Corral/Core.swift` | Sites, configuration files, processes, TLS, and system installation |
+| `Sources/Corral/Node.swift` | Node.js versions: install, choice of the version, and the scripts in `bin/` |
 | `Sources/Corral/CLI.swift` | Command-line interface |
 | `Sources/Corral/MenuBar.swift` | Menu bar app, quick menu, and supervision |
 | `Sources/Corral/MainWindow.swift` | Main window: sidebar, site list, and app menu |

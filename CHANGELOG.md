@@ -6,6 +6,20 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Node.js versions: `corral node:install`, `node:uninstall`, `node:list`, and `node:use` manage official builds from nodejs.org. Corral also uses the versions that nvm installed, and does not change them. Settings > Tools has the same choices.
+- A Node.js version for each site: `corral isolate-node`, or Node.js Version in the site menu, writes it to the site's `.nvmrc`. Dev servers, `corral run`, `corral laravel:setup`, and `node` in the terminal use that version. In other folders, your own Node.js runs as before, unless you choose a global version.
+- `corral isolated-node` lists the sites with a `.nvmrc`, and `corral which-node` shows the `node` binary of a site. `corral sites --json` has the version as `node`.
+
+### Changed
+
+- Commands that `corral` starts, for example with `corral run`, always find Corral's `php`, `composer`, `node`, and `npm` first, also when Corral is not in `PATH`.
+
+### Fixed
+
+- The app starts dev servers when nvm is only in `~/.zshrc`. Before, it did not find `npm`.
+
 ## [0.14.0] - 2026-12-22
 
 ### Added

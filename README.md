@@ -104,6 +104,14 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral ini:set <key> <value> [--php ver]` | Change a `php.ini` value after PHP accepts it, then reload PHP-FPM. `upload_max_filesize` also sets `post_max_size`. |
 | `corral fpm [--php ver] [--pm p] [--max-children n] [--timeout s] [--slowlog s]` | Set the PHP-FPM pool of a version, as in Settings > PHP. Without options, show it. |
 | `corral php:uninstall <version>` | Remove a PHP version that Corral installed. |
+| `corral node:list` | List the Node.js versions that Corral and nvm installed. See [Node.js versions](#nodejs-versions). |
+| `corral node:install [version]` | Download a Node.js version, for example `24`, `22.11.0`, or `lts/*`. Without a version, Corral uses the `.nvmrc` of the current folder, else the newest LTS version. |
+| `corral node:uninstall <version>` | Remove a Node.js version that Corral installed, with its global npm packages. |
+| `corral node:use <version\|system>` | Set the global Node.js version. `system` (the default) uses your own Node.js. |
+| `corral isolate-node <version> [site]` | Give a site its own Node.js version, in its `.nvmrc`. |
+| `corral unisolate-node [site]` | Remove the `.nvmrc` of a site. |
+| `corral isolated-node` | List the sites with a `.nvmrc` and the version that each one uses. |
+| `corral which-node [site]` | Show the `node` binary of a site, or of the current folder. |
 | `corral xdebug [on\|off]` | Turn the Xdebug debug pool on or off. See [Xdebug](#xdebug). |
 | `corral wp:setup [name]` | Set up WordPress in the current folder. See [WordPress setup](#wordpress-setup). |
 | `corral profile <url>` | Profile one request with Xdebug and print the cachegrind file. See [Profiler](#profiler). |
@@ -199,6 +207,32 @@ Settings > PHP shows the common `php.ini` values and the PHP-FPM settings of eac
 Corral checks the values with PHP and with `php-fpm -t` before it saves them.
 If a value is not valid, Corral shows the PHP message and changes nothing.
 Then Corral reloads PHP-FPM. Requests that run at that time can finish.
+
+### Node.js versions
+
+Corral downloads official Node.js builds from nodejs.org and checks their SHA-256 checksum. The builds for Apple silicon start at version 16.
+Corral also finds the versions that nvm installed, in `~/.nvm` (or `NVM_DIR`) and in Herd's folder. It reads them only and never changes them.
+
+```sh
+corral node:install 24
+corral isolate-node 24 shop
+```
+
+`node`, `npm`, and `npx` in Corral's `bin` folder choose the version each time they run, in this order:
+
+1. The `.nvmrc` of the current folder, or of the nearest folder above it. Corral reads `22`, `v22.3.0`, `lts/*`, `lts/jod`, and `node`, and uses the newest installed version that matches.
+2. The global version of `corral node:use`.
+3. Your own Node.js: the next one in `PATH`. nvm, fnm, Volta, and Homebrew keep working, and `nvm use` too.
+4. The newest version that Corral finds.
+
+Dev servers, `corral run`, and `corral laravel:setup` use the same order.
+
+- `corral isolate-node`, and Node.js Version in the site menu, write the version to the `.nvmrc` of the site, as Herd does. nvm, fnm, and CI read the same file. Commit it to give your team the same version.
+- If no installed version matches the `.nvmrc`, the next step in the list applies. `corral dev`, `corral run`, and `corral link` then show the `node:install` command.
+- In a folder with a `.nvmrc`, `node` ignores `nvm use` while Corral comes first in `PATH`. Change the `.nvmrc` instead.
+- `corral node:install 24` installs the newest 24 release next to an older one. Global npm packages belong to one version, so the older one stays until you remove it.
+- A command of a global npm package is also in Corral's `bin` folder, if you installed the package with a version of Corral.
+- Settings > Tools has the versions and the global version.
 
 ### Xdebug
 
@@ -434,7 +468,7 @@ The second command does these steps. It asks before it quits Herd or removes the
 You can run the same check later with `corral check`.
 
 The menu bar app shows the same steps when it finds Herd. The "..." menu also has "Move from Herd…".
-Corral reads the Herd files and does not change them. Corral does not manage Node.js versions.
+Corral reads the Herd files and does not change them. Sites with a `.nvmrc` use the Node.js versions in Herd's nvm. See [Node.js versions](#nodejs-versions).
 
 To use Herd again, run this command, then start Herd:
 
@@ -579,7 +613,7 @@ Put the command in the `dev` key of the site's `.corral.json`:
 { "dev": "npm run dev" }
 ```
 
-Corral runs the command in the site folder, in the background, through a login shell. Corral's `bin/` folder comes first in `PATH`. The output goes to `logs/dev-<site>.log`.
+Corral runs the command in the site folder, in the background, through a login shell. Corral's `bin/` folder comes first in `PATH`, so the command uses the site's [Node.js version](#nodejs-versions). The output goes to `logs/dev-<site>.log`.
 
 Choose when the command starts. The choice applies to all sites, and a site can have its own choice:
 
@@ -593,7 +627,7 @@ Choose when the command starts. The choice applies to all sites, and a site can 
 - On First Visit needs the menu bar app. The app checks for requests every 3 seconds. Without the app, the command does not start or stop on its own.
 - On First Visit counts requests to the site through nginx. Hot reload goes straight to the dev server and does not count. Reload the page if the dev server stopped while you edited.
 - The first page can load before the dev server is ready. Then reload the page.
-- The login shell reads `~/.zprofile`, not `~/.zshrc`. If `npm` comes from nvm in `~/.zshrc`, the app cannot find it. Put the nvm lines in `~/.zprofile` too.
+- The login shell reads `~/.zprofile`, not `~/.zshrc`. If nvm is only in `~/.zshrc`, Corral still finds its versions, but not the version of `nvm use`. Choose one with a `.nvmrc` in the site or with `corral node:use`.
 - Settings > Sites has the global choice. The site menu has the site's choice (Dev Server Starts), Start Dev Server or Stop Dev Server, and Show Dev Server Output.
 
 [portless](https://github.com/vercel-labs/portless) gives each app a name such as `shop.localhost`.
@@ -679,7 +713,8 @@ Corral keeps its state in `~/Library/Application Support/Corral`:
 | `logs/` | nginx and PHP-FPM logs |
 | `certs/` | Local CA and site certificates |
 | `php/` | PHP versions that Corral installed |
-| `bin/` | `php` (global version), `php84`-style commands for each version, `composer`, `wp`, and `laravel` |
+| `node/` | Node.js versions that Corral installed |
+| `bin/` | `php` (global version), `php84`-style commands for each version, `composer`, `wp`, `laravel`, `node`, `npm`, and `npx` |
 | `mail/` | Mail that Corral caught, as `.eml` files |
 
 To change the TLD, use Settings > General. The main TLD is in the URLs.
@@ -694,6 +729,8 @@ These environment variables change the defaults:
 | `CORRAL_HOME` | Use a different state folder. Keep the path short. Socket paths must be shorter than 104 bytes. |
 | `CORRAL_NGINX` | Use a different nginx binary. |
 | `CORRAL_DNSMASQ` | Use a different dnsmasq binary. |
+| `CORRAL_NODE_SOURCE` | Download Node.js from a mirror with the layout of `https://nodejs.org/dist`. |
+| `NVM_DIR` | Look for the versions of nvm in a different folder. The default is `~/.nvm`. |
 | `HOMEBREW_PREFIX` | Look for Homebrew nginx and dnsmasq in a different folder. The default is `/opt/homebrew`. |
 
 ## Uninstall
@@ -711,7 +748,7 @@ These environment variables change the defaults:
 
 ## Limitations
 
-- Corral does not include Node.js.
+- Corral downloads Node.js on demand. It is not in `Corral.app`.
 - Corral has special rules for WordPress only. Use `.corral.json` for frameworks such as Magento.
 - Corral does not manage databases.
 - Insights does not show database queries.
