@@ -37,6 +37,15 @@ func renderUI() async throws {
         try "memory_limit = 1024M\nupload_max_filesize = 512M\nmax_execution_time = 600\ndisplay_errors = On\ndate.timezone = Europe/Stockholm\n"
             .write(toFile: dir + "/php.ini", atomically: true, encoding: .utf8)
     }
+    // Two Node.js versions of Corral, and one of nvm. NVM_DIR keeps the versions of this Mac out of the picture.
+    setenv("NVM_DIR", tmp + "/nvm", 1)
+    defer { unsetenv("NVM_DIR") }
+    for (dir, lts) in [("\(home)/node/v22.24.0", "Jod"), ("\(home)/node/v24.9.0", ""), ("\(tmp)/nvm/versions/node/v20.20.2", "Iron")] {
+        for sub in ["/bin", "/include/node"] { try fm.createDirectory(atPath: dir + sub, withIntermediateDirectories: true) }
+        fm.createFile(atPath: dir + "/bin/node", contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+        try "#define NODE_VERSION_LTS_CODENAME \"\(lts)\"\n".write(toFile: dir + "/include/node/node_version.h", atomically: true, encoding: .utf8)
+    }
+    try "22\n".write(toFile: work + "/crm/.nvmrc", atomically: true, encoding: .utf8)
     try fm.createDirectory(atPath: home + "/run", withIntermediateDirectories: true)
     for pid in ["nginx", "dnsmasq", "php8.4-fpm", "php8.5-fpm"] { try "\(getpid())".write(toFile: "\(home)/run/\(pid).pid", atomically: true, encoding: .utf8) }
 
@@ -98,7 +107,7 @@ func renderUI() async throws {
         ("settings-window", 580, 520, AnyView(SettingsView(model: model))),
         ("settings-general", 580, 640, AnyView(GeneralTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-php", 580, 1400, AnyView(PHPTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
-        ("settings-tools", 580, 1040, AnyView(ToolsTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
+        ("settings-tools", 580, 1300, AnyView(ToolsTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-sites", 580, 640, AnyView(SitesTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-certificates", 580, 460, AnyView(CertificatesTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),
         ("settings-about", 580, 560, AnyView(AboutTab(model: model).buttonStyle(CorralButtonStyle()).designSurface())),

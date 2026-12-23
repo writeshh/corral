@@ -78,6 +78,8 @@ struct Snapshot: Sendable {
         var devRunning = false
         var devStart = DevStart.manual
         var devOwn = false   // the site has its own devStart choice
+        var node: String?    // the version in the site's own .nvmrc
+        var usesNode = false // the site has a package.json or a .nvmrc
         var id: String { site.name }
     }
 
@@ -114,6 +116,8 @@ struct Snapshot: Sendable {
     var xdebugBuilds: [String] = []        // PHP versions in use whose build has Xdebug
     var noXdebug: Set<String> = []         // installed PHP versions whose build is older than Xdebug
     var portless: [PortlessApp] = []
+    var node: [NodeVersion] = []           // installed Node.js versions, oldest first
+    var globalNode: String?
     var tools: [String: (version: String, updated: Bool)] = [:] // tool name -> the version bin/<tool> runs
 
     init() {}
@@ -126,10 +130,12 @@ struct Snapshot: Sendable {
             let shortPath = s.path.hasPrefix(tilde) ? "~" + s.path.dropFirst(tilde.count) : s.path
             let version = s.proxy == nil ? c.php(for: s, php) : nil
             let kind = Kind(s)
+            let nvmrc = s.proxy == nil ? Corral.nodeSpec(s.path + "/.nvmrc") : nil
             return Row(site: s, host: Corral.readableHost(c.host(s)), url: c.url(s),
                        detail: s.proxy == nil ? shortPath : "Proxy to \(s.path)",
                        php: version, secured: c.isSecured(s), isolated: c.config.isolated[s.name], kind: kind, version: kind.version(at: s.path),
-                       devRunning: s.overrides.dev != nil && c.isDevRunning(s.name), devStart: c.devStart(s), devOwn: c.config.devStartSites[s.name] != nil)
+                       devRunning: s.overrides.dev != nil && c.isDevRunning(s.name), devStart: c.devStart(s), devOwn: c.config.devStartSites[s.name] != nil,
+                       node: nvmrc, usesNode: nvmrc != nil || s.proxy == nil && FileManager.default.fileExists(atPath: s.path + "/package.json"))
         }
         devStart = c.config.devStart
         services = c.status().map { (name: $0.0, up: $0.1) }
@@ -151,6 +157,8 @@ struct Snapshot: Sendable {
         xdebugBuilds = c.neededPHP(php).filter { php[$0].flatMap(c.xdebugPath) != nil }
         noXdebug = Set(php.filter { c.xdebugPath($0.value) == nil }.keys)
         portless = Corral.portlessApps()
+        node = c.nodeVersions()
+        globalNode = c.config.node
         tools = Corral.tools.reduce(into: [:]) { $0[$1.name] = c.installedTool($1) }
         aliases = c.config.aliases
         ownsTest = c.ownsTest
@@ -167,6 +175,12 @@ struct Snapshot: Sendable {
             pools[v] = c.config.fpm[v] ?? FpmPool()
         }
         loginItem = SMAppService.mainApp.status
+    }
+
+    /// The choices of a Node.js menu: the major versions, newest first, and the current choice when it is another one, for example lts/*.
+    func nodeChoices(_ current: String?) -> [(value: String, label: String)] {
+        let majors = node.reversed().map(\.major).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        return (majors + [current].compactMap { $0 }.filter { !majors.contains($0) }).map { ($0, "Node.js \($0)") }
     }
 }
 
@@ -196,6 +210,7 @@ final class Model: ObservableObject {
     @Published private(set) var update: Corral.Update? // a newer release than this app
     @Published private(set) var checkingUpdate = false
     @Published private(set) var updateStatus: String? // the result of a click on "Check for Updates", shown next to the button
+    @Published private(set) var nodeOffers: [NodeVersion] = [] // the Node.js releases that Settings offers
     @Published private(set) var latestTools: [String: String] = [:] // tool name -> newest version
 
     private let corral: Corral
@@ -419,6 +434,15 @@ final class Model: ObservableObject {
             for tool in Corral.tools { latest[tool.name] = (try? corral.latestRelease(tool))?.version }
             let found = latest
             Task { @MainActor in self.latestTools = found.compactMapValues { $0 } }
+        }
+    }
+
+    /// Reads the release list of nodejs.org for Settings. Offline, it stays empty.
+    func checkNodeReleases() {
+        let corral = corral
+        onQueue {
+            let offers = Corral.nodeOffers((try? corral.nodeReleases()) ?? [])
+            Task { @MainActor in self.nodeOffers = offers }
         }
     }
 
@@ -1182,6 +1206,15 @@ struct SiteSettings: View {
             )) {
                 Text("Global (\(model.snap.globalPHP ?? "none"))").tag("")
                 ForEach(model.snap.versions, id: \.self) { Text("PHP \($0)").tag($0) }
+            }
+        }
+        if row.usesNode && (row.node != nil || !model.snap.node.isEmpty) {
+            Picker("Node.js Version", selection: Binding(
+                get: { row.node ?? "" },
+                set: { v in model.run("Saving .nvmrc") { try $0.isolateNode(site, v.isEmpty ? nil : v) } }
+            )) {
+                Text(model.snap.globalNode.map { "Global (\($0))" } ?? "Default").tag("")
+                ForEach(model.snap.nodeChoices(row.node), id: \.value) { Text($0.label).tag($0.value) }
             }
         }
         if site.proxy == nil && site.overrides.dev != nil {

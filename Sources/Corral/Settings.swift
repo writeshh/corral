@@ -804,6 +804,7 @@ struct ToolsTab: View {
             } footer: {
                 Footer("Run them in a terminal as composer, wp, and laravel, after you put Corral's bin folder in PATH.")
             }
+            NodeCard(model: model)
             Card {
                 FieldRow("Admin user", text: $wp.values.adminUser)
                 FieldRow("Admin password", text: $wp.values.adminPassword)
@@ -840,7 +841,61 @@ struct ToolsTab: View {
                 Footer("Corral creates the databases of new WordPress and Laravel sites on this server. The db commands use it too. Sites that exist keep their own .env or wp-config.php.")
             }
         }
-        .onAppear { model.checkToolUpdates(); wp.loadOnce(model.snap.wordpress); mysql.loadOnce(model.snap.mysql) }
+        .onAppear { model.checkNodeReleases(); model.checkToolUpdates(); wp.loadOnce(model.snap.wordpress); mysql.loadOnce(model.snap.mysql) }
+    }
+}
+
+/// The Node.js versions: remove, install, and the global one. A site has its own choice in the site menu.
+struct NodeCard: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        let installed = model.snap.node, nvm = installed.filter { !$0.own }
+        Card {
+            ForEach(installed.filter(\.own).reversed(), id: \.version) { v in
+                SettingRow("Node.js \(v.version.dropFirst())", help: v.lts.map { "LTS \($0)" }) {
+                    Button("Remove…") { if confirmRemove(v) { model.run("Removing Node.js") { try $0.uninstallNode(v.version) } } }
+                        .buttonStyle(CorralButtonStyle(danger: true)).disabled(model.busy != nil)
+                }
+            }
+            if !nvm.isEmpty {
+                SettingRow("Installed by nvm", help: nvm.reversed().map { String($0.version.dropFirst()) }.joined(separator: ", ")) { EmptyView() }
+            }
+            if !installed.isEmpty {
+                PickerRow("Global version", selection: Binding(
+                    get: { model.snap.globalNode ?? "" },
+                    set: { v in model.run("Switching Node.js") { try $0.useNode(v.isEmpty ? nil : v) } }
+                ), options: [("", "My own Node.js")] + model.snap.nodeChoices(model.snap.globalNode))
+            }
+            let missing = model.nodeOffers.filter { offer in !installed.contains { $0.version == offer.version } }
+            if !missing.isEmpty {
+                SettingRow("Install") {
+                    HStack {
+                        ForEach(missing, id: \.version) { v in
+                            Button(String(v.version.dropFirst())) { model.run("Installing Node.js \(v.version.dropFirst())") { try $0.installNode(v.version) } }
+                        }
+                    }
+                    .disabled(model.busy != nil)
+                }
+            } else if installed.isEmpty {
+                Text("No Node.js version is installed.").foregroundStyle(.secondary).settingRow()
+            }
+        } header: {
+            Text("Node.js")
+        } footer: {
+            Footer("A folder with a .nvmrc uses that version, in the terminal and for dev servers. Other folders use the global version. My own Node.js is the one that your terminal finds, for example from nvm or Homebrew.")
+        }
+    }
+
+    private func confirmRemove(_ v: NodeVersion) -> Bool {
+        let users = model.snap.rows.filter { $0.node.flatMap { Corral.matchNode($0, model.snap.node) } == v }.map(\.host)
+        let alert = NSAlert()
+        alert.messageText = "Remove Node.js \(v.version.dropFirst())?"
+        alert.informativeText = (users.isEmpty ? "No site asks for it." : "These sites ask for it: \(users.prefix(8).joined(separator: ", ")).")
+            + " Its global npm packages go too. You can install the version again later."
+        alert.addButton(withTitle: "Remove").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 }
 
