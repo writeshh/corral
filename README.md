@@ -177,11 +177,13 @@ Corral checks the SHA-256 checksum of each download. If the checksum is not corr
 
 The builds use [static-php-cli](https://static-php.dev), the same tool that Laravel Herd uses. They include these extensions:
 
-bcmath, bz2, calendar, ctype, curl, dom, exif, fileinfo, filter, ftp, gd (with FreeType, JPEG, and WebP), gmp, iconv, igbinary, intl, mbregex, mbstring, mysqli, mysqlnd, opcache, openssl, pcntl, pdo, pdo_mysql, pdo_pgsql, pdo_sqlite, pgsql, phar, posix, readline, redis, session, shmop, simplexml, soap, sockets, sodium, sqlite3, sysvmsg, sysvsem, sysvshm, tokenizer, xml, xmlreader, xmlwriter, xsl, zip, zlib.
+bcmath, bz2, calendar, ctype, curl, dba, dom, exif, ffi, fileinfo, filter, ftp, gd (with FreeType, JPEG, and WebP), gmp, iconv, igbinary, imap, intl, ldap, lz4, mbregex, mbstring, mysqli, mysqlnd, opcache, openssl, pcntl, pdo, pdo_mysql, pdo_pgsql, pdo_sqlite, pgsql, phar, posix, readline, redis, session, shmop, simplexml, soap, sockets, sodium, sqlite3, sysvmsg, sysvsem, sysvshm, tokenizer, xml, xmlreader, xmlwriter, xsl, zip, zlib.
 
 imagick and mongodb are shared extensions (`imagick.so` and `mongodb.so` next to `php`). Corral loads them in PHP-FPM and in the `php` command. Older builds have neither. Update the PHP version in Settings > PHP to get them.
 
-The builds do not include imap, ldap, sqlsrv, or FFI.
+Older builds have no dba, ffi, imap, ldap, or lz4. Run `corral php:install <version>` again to get them. `corral php:update` skips a build with the same PHP version. PHP allows ffi only in the `php` command and in preloaded files, unless you set `ffi.enable = true` in `php.ini`.
+
+The builds do not include sqlsrv and pdo_sqlsrv. See [More PHP extensions](#more-php-extensions).
 
 Each build also has Xdebug as a shared extension (`xdebug.so` next to `php`): version 3.5.3, or 3.6.0alpha1 for PHP 8.6. PHP does not load it unless `php.ini` or a command line option asks for it.
 Corral uses only its own builds. It ignores Homebrew PHP, Herd PHP, and other PHP installs.

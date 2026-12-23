@@ -9,6 +9,8 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `cpx` runs a command of a Composer package without an install, for example `cpx laravel/pint`. Corral includes CPX, and Settings > Tools and `corral tools:update cpx` update it. It needs PHP 8.3 or newer.
+- The PHP builds include dba, ffi, imap, ldap, and lz4. Run `corral php:install <version>` to get them, also for a version that you have. It keeps `php.ini`.
+- The README explains how to load other extensions: from PECL, and Microsoft's sqlsrv and pdo_sqlsrv.
 
 ### Changed
 

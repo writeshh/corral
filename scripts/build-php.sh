@@ -9,9 +9,9 @@ MINOR="${1:?usage: scripts/build-php.sh <minor version, for example 8.4>}"
 SPC_VERSION=3.0.1
 SPC_SHA=a69cdcfa0386dcc95e1899a9dcc35af5cb50ee520fc522f36886214efbdf4a47  # spc-macos-aarch64.tar.gz
 
-# Herd's set, without imap, ldap, sqlsrv and FFI (rarely needed). imagick and mongodb are shared, see below.
+# Herd's set, without sqlsrv and pdo_sqlsrv: they need Microsoft's ODBC driver. imagick and mongodb are shared, see below.
 # mysqli is the one that matters: WordPress needs it, and static-php-cli's "common" builds lack it.
-EXTS="bcmath,bz2,calendar,ctype,curl,dom,exif,fileinfo,filter,ftp,gd,gmp,iconv,igbinary,intl,mbregex,mbstring,mysqli,mysqlnd,opcache,openssl,pcntl,pdo,pdo_mysql,pdo_pgsql,pdo_sqlite,pgsql,phar,posix,readline,redis,session,shmop,simplexml,soap,sockets,sodium,sqlite3,sysvmsg,sysvsem,sysvshm,tokenizer,xml,xmlreader,xmlwriter,xsl,zip,zlib"
+EXTS="bcmath,bz2,calendar,ctype,curl,dba,dom,exif,ffi,fileinfo,filter,ftp,gd,gmp,iconv,igbinary,imap,intl,ldap,lz4,mbregex,mbstring,mysqli,mysqlnd,opcache,openssl,pcntl,pdo,pdo_mysql,pdo_pgsql,pdo_sqlite,pgsql,phar,posix,readline,redis,session,shmop,simplexml,soap,sockets,sodium,sqlite3,sysvmsg,sysvsem,sysvshm,tokenizer,xml,xmlreader,xmlwriter,xsl,zip,zlib"
 LIBS="freetype,libjpeg,libwebp"
 
 # Shared extensions: a .so next to php. Corral loads every one of them, except xdebug.so, which it loads only
@@ -29,6 +29,9 @@ if [ "$MINOR" = "8.1" ]; then
 fi
 # static-php-cli takes imagick from GitHub, where its version is only "@PACKAGE_VERSION@". Composer needs the number.
 IMAGICK_URL=https://pecl.php.net/get/imagick-3.8.1.tgz; IMAGICK_SHA=3a3587c0a524c17d0dad9673a160b90cd776e836838474e173b549ed864352ee
+
+# static-php-cli takes lz4 from the master branch. This is the newest release.
+LZ4=0.8.2
 
 # static-php-cli builds every library from its newest source, but it takes OpenSSL 4.
 # Corral stays on the 3.5 LTS line, the same as nginx in build-deps.sh.
@@ -71,8 +74,8 @@ OPENSSL_URL=$(pinned "$OPENSSL_URL" "$OPENSSL_SHA")
 IMAGICK_URL=$(pinned "$IMAGICK_URL" "$IMAGICK_SHA")
 [ -z "${MONGODB_URL:-}" ] || MONGODB_URL=$(pinned "$MONGODB_URL" "$MONGODB_SHA")
 "$SPC" download --with-php="$MINOR" --for-extensions="$EXTS,$SHARED" --for-libs="$LIBS" --without-suggests --parallel=6 --retry=3 \
-    --ignore-cache=php-src,ext-xdebug,ext-imagick,ext-redis,ext-mongodb,openssl --custom-url="ext-xdebug:$XDEBUG_URL" --custom-url="ext-imagick:$IMAGICK_URL" --custom-url="openssl:$OPENSSL_URL" \
-    ${MONGODB_URL:+--custom-url="ext-mongodb:$MONGODB_URL"} --no-interaction
+    --ignore-cache=php-src,ext-xdebug,ext-imagick,ext-redis,ext-mongodb,ext-lz4,openssl --custom-url="ext-xdebug:$XDEBUG_URL" --custom-url="ext-imagick:$IMAGICK_URL" --custom-url="openssl:$OPENSSL_URL" \
+    --custom-git="ext-lz4:$LZ4:https://github.com/kjdev/php-ext-lz4.git" ${MONGODB_URL:+--custom-url="ext-mongodb:$MONGODB_URL"} --no-interaction
 # The bcmath code in PHP 8.1 uses old K&R C. Newer compilers default to C23 and reject it.
 if [ "$MINOR" = "8.1" ]; then
     export SPC_CMD_VAR_PHP_MAKE_EXTRA_CFLAGS="-g -fstack-protector-strong -fpic -fpie -fvisibility=hidden -Werror=unknown-warning-option --target=arm64-apple-darwin -O3 -std=gnu17"
