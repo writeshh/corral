@@ -59,6 +59,9 @@ enum CLI {
             return 1
         }
         let corral = Corral()
+        // Corral's php and composer come first for each command that Corral starts, also without a PATH line.
+        let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+        if !path.hasPrefix(corral.binDir + ":") { setenv("PATH", corral.binDir + ":" + path, 1) }
         let cwd = FileManager.default.currentDirectoryPath
         let arg1 = args.count > 1 ? args[1] : nil
         let arg2 = args.count > 2 ? args[2] : nil
