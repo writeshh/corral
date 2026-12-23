@@ -153,8 +153,8 @@ extension CommandInfo {
             .init(syntax: "mail:clear", summary: "Delete all caught mail.", example: "corral mail:clear"),
         ]),
         CommandSection(title: "Tools and app", commands: [
-            .init(syntax: "tools", summary: "The versions of composer, wp, and laravel.", example: "corral tools"),
-            .init(syntax: "tools:update [name]", summary: "Update composer, wp, or laravel (all by default). laravel:update is the same for laravel.", example: "corral tools:update"),
+            .init(syntax: "tools", summary: "The versions of composer, wp, laravel, and cpx.", example: "corral tools"),
+            .init(syntax: "tools:update [name]", summary: "Update composer, wp, laravel, or cpx (all by default). laravel:update is the same for laravel.", example: "corral tools:update"),
             .init(syntax: "app [--login on|off] [--dock on|off] [--auto-update on|off] [--editor name|default]", summary: "Open Corral at login, show it in the Dock, install updates automatically, and choose the editor that Insights opens files in. Without options: show them.", example: "corral app --dock on"),
             .init(syntax: "update", summary: "Install the newest release from GitHub.", example: "corral update"),
             .init(syntax: "mcp", summary: "Run an MCP server on stdin and stdout for coding agents.", example: "claude mcp add corral -- corral mcp", place: .terminal),

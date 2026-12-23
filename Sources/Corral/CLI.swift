@@ -721,7 +721,7 @@ enum CLI {
             case "tools:update", "laravel:update":
                 let wanted = args[0] == "laravel:update" ? "laravel" : arg1
                 let list = Corral.tools.filter { wanted == nil || $0.name == wanted }
-                guard !list.isEmpty else { throw CorralError("Unknown tool \(wanted ?? ""). Use composer, wp, or laravel.") }
+                guard !list.isEmpty else { throw CorralError("Unknown tool \(wanted ?? ""). Use \(Corral.tools.map(\.name).joined(separator: ", ")).") }
                 for tool in list {
                     if let v = try corral.updateTool(tool) { print("Updated \(tool.title) to \(v).") }
                     else { print("\(tool.title) is up to date (\(corral.installedTool(tool)?.version ?? "")).") }

@@ -146,8 +146,8 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral db:create [name]` | Create a database. Without a name, Corral uses the database of the site in the current folder. |
 | `corral db:drop [name] [--yes]` | Drop a database. Corral asks first, unless you add `--yes`. |
 | `corral mcp` | Run an MCP server for coding agents. See [MCP server](#mcp-server). |
-| `corral tools` | Show the versions of `composer`, `wp`, and `laravel`. See [Bundled tools](#bundled-tools). |
-| `corral tools:update [name]` | Update `composer`, `wp`, or `laravel` (all by default). |
+| `corral tools` | Show the versions of `composer`, `wp`, `laravel`, and `cpx`. See [Bundled tools](#bundled-tools). |
+| `corral tools:update [name]` | Update `composer`, `wp`, `laravel`, or `cpx` (all by default). |
 | `corral open [site]` | Open a site in the browser. |
 | `corral start` | Start nginx, dnsmasq, and PHP-FPM. |
 | `corral stop` | Stop all services. |
@@ -185,11 +185,13 @@ Corral checks the SHA-256 checksum of each download. If the checksum is not corr
 
 The builds use [static-php-cli](https://static-php.dev), the same tool that Laravel Herd uses. They include these extensions:
 
-bcmath, bz2, calendar, ctype, curl, dom, exif, fileinfo, filter, ftp, gd (with FreeType, JPEG, and WebP), gmp, iconv, igbinary, intl, mbregex, mbstring, mysqli, mysqlnd, opcache, openssl, pcntl, pdo, pdo_mysql, pdo_pgsql, pdo_sqlite, pgsql, phar, posix, readline, redis, session, shmop, simplexml, soap, sockets, sodium, sqlite3, sysvmsg, sysvsem, sysvshm, tokenizer, xml, xmlreader, xmlwriter, xsl, zip, zlib.
+bcmath, bz2, calendar, ctype, curl, dba, dom, exif, ffi, fileinfo, filter, ftp, gd (with FreeType, JPEG, and WebP), gmp, iconv, igbinary, imap, intl, ldap, lz4, mbregex, mbstring, mysqli, mysqlnd, opcache, openssl, pcntl, pdo, pdo_mysql, pdo_pgsql, pdo_sqlite, pgsql, phar, posix, readline, redis, session, shmop, simplexml, soap, sockets, sodium, sqlite3, sysvmsg, sysvsem, sysvshm, tokenizer, xml, xmlreader, xmlwriter, xsl, zip, zlib.
 
 imagick and mongodb are shared extensions (`imagick.so` and `mongodb.so` next to `php`). Corral loads them in PHP-FPM and in the `php` command. Older builds have neither. Update the PHP version in Settings > PHP to get them.
 
-The builds do not include imap, ldap, sqlsrv, or FFI.
+Older builds have no dba, ffi, imap, ldap, or lz4. Run `corral php:install <version>` again to get them. `corral php:update` skips a build with the same PHP version. PHP allows ffi only in the `php` command and in preloaded files, unless you set `ffi.enable = true` in `php.ini`.
+
+The builds do not include sqlsrv and pdo_sqlsrv. See [More PHP extensions](#more-php-extensions).
 
 Each build also has Xdebug as a shared extension (`xdebug.so` next to `php`): version 3.5.3, or 3.6.0alpha1 for PHP 8.6. PHP does not load it unless `php.ini` or a command line option asks for it.
 Corral uses only its own builds. It ignores Homebrew PHP, Herd PHP, and other PHP installs.
@@ -207,6 +209,58 @@ Settings > PHP shows the common `php.ini` values and the PHP-FPM settings of eac
 Corral checks the values with PHP and with `php-fpm -t` before it saves them.
 If a value is not valid, Corral shows the PHP message and changes nothing.
 Then Corral reloads PHP-FPM. Requests that run at that time can finish.
+
+### More PHP extensions
+
+You can load an extension that is not in the build. Compile it with Homebrew's PHP of the same version, then name the file in `php.ini`.
+Corral still runs its own PHP. Homebrew's PHP only compiles the extension.
+
+This example adds msgpack to PHP 8.5:
+
+1. Install Homebrew's PHP. The newest version has the name `php`, and older versions have names such as `php@8.5`.
+
+   ```sh
+   brew install php@8.5
+   ```
+
+2. Compile the extension. `pecl` uses the first PHP in `PATH`, so put the correct version there.
+
+   ```sh
+   PATH="/opt/homebrew/opt/php@8.5/bin:$PATH" pecl install msgpack
+   ```
+
+3. Find the file. The folder name is a number that is different for each PHP version.
+
+   ```sh
+   ls /opt/homebrew/lib/php/pecl/*/msgpack.so
+   ```
+
+4. Run `corral ini 8.5` and add a line with the full path:
+
+   ```ini
+   extension=/opt/homebrew/lib/php/pecl/20250925/msgpack.so
+   ```
+
+5. Run `corral restart`, then check that `php85 -m` lists the extension.
+
+Corral keeps these lines when you update PHP within the same version. Do not put the file in Corral's `php/<version>` folder, because an update replaces that folder.
+
+**APCu, pcov, and other extensions that use PCRE.** Homebrew's PHP uses a PCRE2 library with other function names. Without the options below, PHP reports `symbol not found in flat namespace '_pcre2_match_8'`, or the compiler does not find `pcre2.h`. Run `brew install pcre2` first, then:
+
+```sh
+export CPPFLAGS="-I/opt/homebrew/include \
+  -Dpcre2_match_8=php_pcre2_match \
+  -Dpcre2_match_data_create_8=php_pcre2_match_data_create \
+  -Dpcre2_match_data_create_from_pattern_8=php_pcre2_match_data_create_from_pattern \
+  -Dpcre2_match_data_free_8=php_pcre2_match_data_free"
+PATH="/opt/homebrew/opt/php@8.5/bin:$PATH" pecl install apcu
+```
+
+**SQL Server (sqlsrv and pdo_sqlsrv).** Microsoft publishes these extensions ready to use, for PHP 8.4 to 8.6 and macOS 26 or newer. They need Microsoft's own ODBC driver, which has a proprietary licence, so Corral does not include them.
+
+1. Install the [ODBC driver](https://learn.microsoft.com/en-us/sql/connect/odbc/linux-mac/install-microsoft-odbc-driver-sql-server-macos) from Microsoft.
+2. Download `Mac_<version>RTW.tar.gz` from the [msphpsql releases](https://github.com/microsoft/msphpsql/releases) and unpack it into a folder that you keep.
+3. Add the two files for your PHP version to `php.ini` as in step 4 above. Use the files with `NTS` in the name, for example `SQLSRV_8.5_NTS.so` and `PDO_SQLSRV_8.5_NTS.so`.
 
 ### Node.js versions
 
@@ -364,12 +418,12 @@ Corral finds WordPress when the document root contains `wp-load.php` or `wp-conf
 
 ### Bundled tools
 
-`Corral.app` includes Composer, WP-CLI, and the Laravel installer as PHP archives (phars). Corral writes the commands `composer`, `wp`, and `laravel` to its `bin` folder. They run on the global PHP version, so they need at least one installed PHP. Run `corral tools` to see their versions.
+`Corral.app` includes Composer, WP-CLI, the Laravel installer, and [CPX](https://cpx.dev) as PHP archives (phars). CPX runs a command of a Composer package without an install, for example `cpx laravel/pint`. Corral writes the commands `composer`, `wp`, `laravel`, and `cpx` to its `bin` folder. They run on the global PHP version, so they need at least one installed PHP. `cpx` needs PHP 8.3 or newer. Run `corral tools` to see their versions.
 
-- **Composer and WP-CLI:** the build downloads a pinned version of each and checks its SHA-256.
+- **Composer, WP-CLI, and CPX:** the build downloads a pinned version of each and checks its SHA-256.
 - **Laravel installer:** a GitHub workflow (`.github/workflows/tools.yml`) builds it into one phar with Box, as Herd does. It publishes the phar to the `tools` release with its SHA-256. The app build bundles the newest one. If the release does not exist yet, the app builds without it.
 
-Settings > Tools and `corral tools:update [composer|wp|laravel]` fetch a newer version. The app checks the SHA-256 from the publisher before it installs the file. Composer and WP-CLI come from their own sites. The Laravel installer comes from the `tools` release. The new copy goes to Corral's `tools` folder. The commands use it in place of the copy inside the app. `corral laravel:update` is the same as `corral tools:update laravel`.
+Settings > Tools and `corral tools:update [composer|wp|laravel|cpx]` fetch a newer version. The app checks the SHA-256 from the publisher before it installs the file. Composer, WP-CLI, and CPX come from their own sites. The Laravel installer comes from the `tools` release. The new copy goes to Corral's `tools` folder. The commands use it in place of the copy inside the app. `corral laravel:update` is the same as `corral tools:update laravel`. Do not use `cpx self-update` or `composer self-update`: they change the copy inside the app.
 
 The `wp` command hides PHP deprecation notices, because WP-CLI 2.12 prints some of its own on PHP 8.5.
 
@@ -714,7 +768,7 @@ Corral keeps its state in `~/Library/Application Support/Corral`:
 | `certs/` | Local CA and site certificates |
 | `php/` | PHP versions that Corral installed |
 | `node/` | Node.js versions that Corral installed |
-| `bin/` | `php` (global version), `php84`-style commands for each version, `composer`, `wp`, `laravel`, `node`, `npm`, and `npx` |
+| `bin/` | `php` (global version), `php84`-style commands for each version, `composer`, `wp`, `laravel`, `cpx`, `node`, `npm`, and `npx` |
 | `mail/` | Mail that Corral caught, as `.eml` files |
 
 To change the TLD, use Settings > General. The main TLD is in the URLs.
@@ -765,6 +819,6 @@ These environment variables change the defaults:
 
 Corral is available under the [MIT License](LICENSE).
 
-`Corral.app` includes nginx, OpenSSL, PCRE2, zlib, dnsmasq, Composer, WP-CLI, and the Laravel installer.
+`Corral.app` includes nginx, OpenSSL, PCRE2, zlib, dnsmasq, Composer, WP-CLI, CPX, and the Laravel installer.
 Their licenses are in `Corral.app/Contents/Resources/licenses/`.
 dnsmasq is GPL software. Its source code is in the same folder.

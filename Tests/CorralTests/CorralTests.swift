@@ -167,7 +167,7 @@ import Testing
     #expect(wp.hasPrefix("#!/bin/sh\np=\"\(c.toolsDir)/wp-cli.phar\"\n[ -f \"$p\" ] || p=\"\(phars)/wp-cli.phar\"\n"))
     #expect(wp.contains("Run: corral tools:update wp") && wp.contains("\"-d\" \"error_reporting=8191\" \"$p\" \"$@\"\n"))
     #expect(wp.contains("exec \"\(c.phpDir)/8.4/php\" "))
-    for name in ["composer", "wp", "laravel"] { #expect(FileManager.default.isExecutableFile(atPath: c.binDir + "/" + name)) }
+    for name in ["composer", "wp", "laravel", "cpx"] { #expect(FileManager.default.isExecutableFile(atPath: c.binDir + "/" + name)) }
     // Without the phar, the shim says what to run.
     let missing = try Process.run(URL(fileURLWithPath: c.binDir + "/laravel"), arguments: [])
     missing.waitUntilExit()
@@ -201,6 +201,10 @@ import Testing
     let laravel = try Corral.laravelRelease(#"{"laravel": {"version": "5.32.0", "file": "laravel.phar", "sha256": "ef"}}"#, base: "https://x/tools")
     #expect(laravel == Corral.ToolRelease(version: "5.32.0", url: "https://x/tools/laravel.phar", sha256: "ef"))
     #expect(throws: CorralError.self) { try Corral.laravelRelease(#"{"laravel": {"version": "1", "file": "../evil", "sha256": "ef"}}"#, base: "https://x") }
+    // CPX: 2.2.0 came out without a phar. The newest release with one wins.
+    let cpx = try Corral.cpxRelease(#"[{"tag_name": "v2.2.0", "assets": []}, {"tag_name": "v2.1.1", "prerelease": true, "assets": [{"name": "cpx", "digest": "sha256:00"}]}, {"tag_name": "v2.1.0", "assets": [{"name": "cpx", "digest": "sha256:76"}]}]"#)
+    #expect(cpx == Corral.ToolRelease(version: "2.1.0", url: "https://github.com/laravel/cpx/releases/download/v2.1.0/cpx", sha256: "76"))
+    #expect(throws: CorralError.self) { try Corral.cpxRelease(#"{"message": "API rate limit exceeded"}"#) }
 
     // Install: the checksum must match. The tool then reports the new version and counts as an updated copy.
     let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("corral-test-\(UUID().uuidString)").path

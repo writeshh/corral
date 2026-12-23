@@ -748,7 +748,7 @@ final class ProxyDraft: ObservableObject {
     @Published var url = ""
 }
 
-/// Composer, WP-CLI, and the Laravel installer. Corral.app holds one copy of each. An update goes to the tools folder.
+/// Composer, WP-CLI, the Laravel installer, and CPX. Corral.app holds one copy of each. An update goes to the tools folder.
 /// The WordPress defaults as text until Apply.
 final class WordPressDraft: ObservableObject {
     @Published var values = WordPressDefaults()
@@ -802,7 +802,7 @@ struct ToolsTab: View {
                     }
                 }
             } footer: {
-                Footer("Run them in a terminal as composer, wp, and laravel, after you put Corral's bin folder in PATH.")
+                Footer("Run them in a terminal as composer, wp, laravel, and cpx, after you put Corral's bin folder in PATH.")
             }
             NodeCard(model: model)
             Card {

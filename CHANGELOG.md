@@ -11,10 +11,14 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Node.js versions: `corral node:install`, `node:uninstall`, `node:list`, and `node:use` manage official builds from nodejs.org. Corral also uses the versions that nvm installed, and does not change them. Settings > Tools has the same choices.
 - A Node.js version for each site: `corral isolate-node`, or Node.js Version in the site menu, writes it to the site's `.nvmrc`. Dev servers, `corral run`, `corral laravel:setup`, and `node` in the terminal use that version. In other folders, your own Node.js runs as before, unless you choose a global version.
 - `corral isolated-node` lists the sites with a `.nvmrc`, and `corral which-node` shows the `node` binary of a site. `corral sites --json` has the version as `node`.
+- `cpx` runs a command of a Composer package without an install, for example `cpx laravel/pint`. Corral includes CPX, and Settings > Tools and `corral tools:update cpx` update it. It needs PHP 8.3 or newer.
+- The PHP builds include dba, ffi, imap, ldap, and lz4. Run `corral php:install <version>` to get them, also for a version that you have. It keeps `php.ini`.
+- The README explains how to load other extensions: from PECL, and Microsoft's sqlsrv and pdo_sqlsrv.
 
 ### Changed
 
 - Commands that `corral` starts, for example with `corral run`, always find Corral's `php`, `composer`, `node`, and `npm` first, also when Corral is not in `PATH`.
+- PHP 8.6 has the stable phpredis 6.4.0 in place of a pre-release.
 
 ### Fixed
 

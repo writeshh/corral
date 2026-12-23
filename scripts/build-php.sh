@@ -9,9 +9,9 @@ MINOR="${1:?usage: scripts/build-php.sh <minor version, for example 8.4>}"
 SPC_VERSION=3.0.1
 SPC_SHA=a69cdcfa0386dcc95e1899a9dcc35af5cb50ee520fc522f36886214efbdf4a47  # spc-macos-aarch64.tar.gz
 
-# Herd's set, without imap, ldap, sqlsrv and FFI (rarely needed). imagick and mongodb are shared, see below.
+# Herd's set, without sqlsrv and pdo_sqlsrv: they need Microsoft's ODBC driver. imagick and mongodb are shared, see below.
 # mysqli is the one that matters: WordPress needs it, and static-php-cli's "common" builds lack it.
-EXTS="bcmath,bz2,calendar,ctype,curl,dom,exif,fileinfo,filter,ftp,gd,gmp,iconv,igbinary,intl,mbregex,mbstring,mysqli,mysqlnd,opcache,openssl,pcntl,pdo,pdo_mysql,pdo_pgsql,pdo_sqlite,pgsql,phar,posix,readline,redis,session,shmop,simplexml,soap,sockets,sodium,sqlite3,sysvmsg,sysvsem,sysvshm,tokenizer,xml,xmlreader,xmlwriter,xsl,zip,zlib"
+EXTS="bcmath,bz2,calendar,ctype,curl,dba,dom,exif,ffi,fileinfo,filter,ftp,gd,gmp,iconv,igbinary,imap,intl,ldap,lz4,mbregex,mbstring,mysqli,mysqlnd,opcache,openssl,pcntl,pdo,pdo_mysql,pdo_pgsql,pdo_sqlite,pgsql,phar,posix,readline,redis,session,shmop,simplexml,soap,sockets,sodium,sqlite3,sysvmsg,sysvsem,sysvshm,tokenizer,xml,xmlreader,xmlwriter,xsl,zip,zlib"
 LIBS="freetype,libjpeg,libwebp"
 
 # Shared extensions: a .so next to php. Corral loads every one of them, except xdebug.so, which it loads only
@@ -21,8 +21,6 @@ SHARED="imagick,mongodb,xdebug"
 XDEBUG=3.5.3; XDEBUG_SHA=f073de91bea046106abf4d6071c963ea71e58571df6ce58948ceca89d121cb2d
 if [ "$MINOR" = "8.6" ]; then
     XDEBUG=3.6.0alpha1; XDEBUG_SHA=5f464dfbba2f2aec384f9a10cb42cbfb2b3c07274b70491c46080b707271fcde
-    # phpredis 6.3.0 does not compile with PHP 8.6. Remove this pin when 6.4.0 is out.
-    REDIS_URL=https://pecl.php.net/get/redis-6.4.0RC3.tgz; REDIS_SHA=c5d77fdc847ace8168e5aa6167257d0c5fd0e4eda12c27477733f1548fd98b92
 fi
 XDEBUG_URL=https://xdebug.org/files/xdebug-$XDEBUG.tgz
 if [ "$MINOR" = "8.1" ]; then
@@ -31,6 +29,9 @@ if [ "$MINOR" = "8.1" ]; then
 fi
 # static-php-cli takes imagick from GitHub, where its version is only "@PACKAGE_VERSION@". Composer needs the number.
 IMAGICK_URL=https://pecl.php.net/get/imagick-3.8.1.tgz; IMAGICK_SHA=3a3587c0a524c17d0dad9673a160b90cd776e836838474e173b549ed864352ee
+
+# static-php-cli takes lz4 from the master branch. This is the newest release.
+LZ4=0.8.2
 
 # static-php-cli builds every library from its newest source, but it takes OpenSSL 4.
 # Corral stays on the 3.5 LTS line, the same as nginx in build-deps.sh.
@@ -60,18 +61,21 @@ rm -rf source buildroot
 
 # Installs missing build tools with Homebrew (for example bison and re2c).
 "$SPC" doctor --auto-fix --no-interaction
-"$SPC" download --with-php="$MINOR" --for-extensions="$EXTS,$SHARED" --for-libs="$LIBS" --without-suggests --parallel=6 --retry=3 \
-    --ignore-cache=php-src,ext-xdebug,ext-imagick,ext-redis,ext-mongodb,openssl --custom-url="ext-xdebug:$XDEBUG_URL" --custom-url="ext-imagick:$IMAGICK_URL" --custom-url="openssl:$OPENSSL_URL" \
-    ${REDIS_URL:+--custom-url="ext-redis:$REDIS_URL"} ${MONGODB_URL:+--custom-url="ext-mongodb:$MONGODB_URL"} --no-interaction
-# verify <url> <sha256>: the custom URL downloads keep the file name of the URL.
-verify() {
-    echo "$2  downloads/$(basename "$1")" | shasum -a 256 -c - >/dev/null || { echo "Checksum mismatch: $(basename "$1")" >&2; exit 1; }
+# pinned <url> <sha256>: downloads a file, checks it, and prints the address of the local copy for static-php-cli.
+# The parallel download of static-php-cli sometimes cut a file short without an error.
+pinned() {
+    FILE="$WORK/pinned/$(basename "$1")"
+    curl -fsSL --retry 3 --create-dirs -o "$FILE" "$1"
+    echo "$2  $FILE" | shasum -a 256 -c - >/dev/null || { echo "Checksum mismatch: $1" >&2; exit 1; }
+    echo "file://$FILE"
 }
-verify "$XDEBUG_URL" "$XDEBUG_SHA"
-verify "$OPENSSL_URL" "$OPENSSL_SHA"
-verify "$IMAGICK_URL" "$IMAGICK_SHA"
-[ -z "${REDIS_URL:-}" ] || verify "$REDIS_URL" "$REDIS_SHA"
-[ -z "${MONGODB_URL:-}" ] || verify "$MONGODB_URL" "$MONGODB_SHA"
+XDEBUG_URL=$(pinned "$XDEBUG_URL" "$XDEBUG_SHA")
+OPENSSL_URL=$(pinned "$OPENSSL_URL" "$OPENSSL_SHA")
+IMAGICK_URL=$(pinned "$IMAGICK_URL" "$IMAGICK_SHA")
+[ -z "${MONGODB_URL:-}" ] || MONGODB_URL=$(pinned "$MONGODB_URL" "$MONGODB_SHA")
+"$SPC" download --with-php="$MINOR" --for-extensions="$EXTS,$SHARED" --for-libs="$LIBS" --without-suggests --parallel=6 --retry=3 \
+    --ignore-cache=php-src,ext-xdebug,ext-imagick,ext-redis,ext-mongodb,ext-lz4,openssl --custom-url="ext-xdebug:$XDEBUG_URL" --custom-url="ext-imagick:$IMAGICK_URL" --custom-url="openssl:$OPENSSL_URL" \
+    --custom-git="ext-lz4:$LZ4:https://github.com/kjdev/php-ext-lz4.git" ${MONGODB_URL:+--custom-url="ext-mongodb:$MONGODB_URL"} --no-interaction
 # The bcmath code in PHP 8.1 uses old K&R C. Newer compilers default to C23 and reject it.
 if [ "$MINOR" = "8.1" ]; then
     export SPC_CMD_VAR_PHP_MAKE_EXTRA_CFLAGS="-g -fstack-protector-strong -fpic -fpie -fvisibility=hidden -Werror=unknown-warning-option --target=arm64-apple-darwin -O3 -std=gnu17"
