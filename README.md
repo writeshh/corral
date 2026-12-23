@@ -200,6 +200,58 @@ Corral checks the values with PHP and with `php-fpm -t` before it saves them.
 If a value is not valid, Corral shows the PHP message and changes nothing.
 Then Corral reloads PHP-FPM. Requests that run at that time can finish.
 
+### More PHP extensions
+
+You can load an extension that is not in the build. Compile it with Homebrew's PHP of the same version, then name the file in `php.ini`.
+Corral still runs its own PHP. Homebrew's PHP only compiles the extension.
+
+This example adds msgpack to PHP 8.5:
+
+1. Install Homebrew's PHP. The newest version has the name `php`, and older versions have names such as `php@8.5`.
+
+   ```sh
+   brew install php@8.5
+   ```
+
+2. Compile the extension. `pecl` uses the first PHP in `PATH`, so put the correct version there.
+
+   ```sh
+   PATH="/opt/homebrew/opt/php@8.5/bin:$PATH" pecl install msgpack
+   ```
+
+3. Find the file. The folder name is a number that is different for each PHP version.
+
+   ```sh
+   ls /opt/homebrew/lib/php/pecl/*/msgpack.so
+   ```
+
+4. Run `corral ini 8.5` and add a line with the full path:
+
+   ```ini
+   extension=/opt/homebrew/lib/php/pecl/20250925/msgpack.so
+   ```
+
+5. Run `corral restart`, then check that `php85 -m` lists the extension.
+
+Corral keeps these lines when you update PHP within the same version. Do not put the file in Corral's `php/<version>` folder, because an update replaces that folder.
+
+**APCu, pcov, and other extensions that use PCRE.** Homebrew's PHP uses a PCRE2 library with other function names. Without the options below, PHP reports `symbol not found in flat namespace '_pcre2_match_8'`, or the compiler does not find `pcre2.h`. Run `brew install pcre2` first, then:
+
+```sh
+export CPPFLAGS="-I/opt/homebrew/include \
+  -Dpcre2_match_8=php_pcre2_match \
+  -Dpcre2_match_data_create_8=php_pcre2_match_data_create \
+  -Dpcre2_match_data_create_from_pattern_8=php_pcre2_match_data_create_from_pattern \
+  -Dpcre2_match_data_free_8=php_pcre2_match_data_free"
+PATH="/opt/homebrew/opt/php@8.5/bin:$PATH" pecl install apcu
+```
+
+**SQL Server (sqlsrv and pdo_sqlsrv).** Microsoft publishes these extensions ready to use, for PHP 8.4 to 8.6 and macOS 26 or newer. They need Microsoft's own ODBC driver, which has a proprietary licence, so Corral does not include them.
+
+1. Install the [ODBC driver](https://learn.microsoft.com/en-us/sql/connect/odbc/linux-mac/install-microsoft-odbc-driver-sql-server-macos) from Microsoft.
+2. Download `Mac_<version>RTW.tar.gz` from the [msphpsql releases](https://github.com/microsoft/msphpsql/releases) and unpack it into a folder that you keep.
+3. Add the two files for your PHP version to `php.ini` as in step 4 above. Use the files with `NTS` in the name, for example `SQLSRV_8.5_NTS.so` and `PDO_SQLSRV_8.5_NTS.so`.
+
 ### Xdebug
 
 Each PHP build has Xdebug, but PHP does not load it for normal requests.
