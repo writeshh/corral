@@ -112,6 +112,7 @@ extension Corral {
             do { notes.append(try sh("/usr/bin/env", CLI.database(phpCommand(for: site), config.mysql, "create", db)).trimmingCharacters(in: .whitespacesAndNewlines)) }
             catch { notes.append("The database \(db) is not created. \(error.localizedDescription.replacingOccurrences(of: "env failed: ", with: "")). Create it later with: corral db:create \(db)") }
         }
+        if let note = nodeNote(path) { notes.append(note) }
         return (site, notes)
     }
 

@@ -20,7 +20,7 @@ struct CommandInfo: Identifiable, Sendable {
     }
 
     /// Commands that remove or stop something. The Commands page asks before it runs them.
-    static let askFirst: Set<String> = ["uninstall", "handback", "stop", "forget", "unlink", "unproxy", "php:uninstall",
+    static let askFirst: Set<String> = ["uninstall", "handback", "stop", "forget", "unlink", "unproxy", "php:uninstall", "node:uninstall", "unisolate-node",
                                          "db:drop", "mail:delete", "mail:clear", "uninstall:herd"]
 
     /// The command name of a command line: "corral db:config --port 3307" gives db:config.
@@ -102,6 +102,15 @@ extension CommandInfo {
             .init(syntax: "ini:get [key] [--php ver]", summary: "Show a php.ini value, or without a key the values of Settings > PHP. The global version by default.", example: "corral ini:get memory_limit"),
             .init(syntax: "ini:set <key> <value> [--php ver]", summary: "Change a php.ini value after PHP accepts it, then reload php-fpm.", example: "corral ini:set memory_limit 2048M"),
             .init(syntax: "fpm [--php ver] [--pm dynamic|ondemand|static] [--max-children n] [--timeout s] [--slowlog s]", summary: "The PHP-FPM pool of a version: process manager, maximum processes, request timeout and slow log (seconds, 0 = off). Without options: show them.", example: "corral fpm --max-children 10"),
+        ]),
+        CommandSection(title: "Node.js", commands: [
+            .init(syntax: "node:list", summary: "The Node.js versions that Corral and nvm installed.", example: "corral node:list"),
+            .init(syntax: "node:install [ver]", summary: "Download a Node.js version from nodejs.org: 22, 22.11.0, lts/* or lts/jod. Without a version: the .nvmrc of the current folder, else the newest LTS version.", example: "corral node:install 24"),
+            .init(syntax: "node:uninstall <ver>", summary: "Remove a Node.js version that Corral installed, with its global npm packages.", example: "corral node:uninstall 22"),
+            .init(syntax: "node:use <ver|system>", summary: "Set the global Node.js version. system: use your own Node.js again, for example from nvm or Homebrew (default).", example: "corral node:use 24"),
+            .init(syntax: "isolate-node <ver> [site] | unisolate-node [site]", summary: "Give a site its own Node.js version: Corral writes it to the site's .nvmrc. unisolate-node removes the file.", example: "corral isolate-node 22 shop"),
+            .init(syntax: "isolated-node", summary: "List the sites with a .nvmrc and the version that each one uses.", example: "corral isolated-node"),
+            .init(syntax: "which-node [site]", summary: "The node binary of a site, or of the current folder.", example: "corral which-node shop"),
         ]),
         CommandSection(title: "Xdebug and profiling", commands: [
             .init(syntax: "xdebug [on|off] [--mode m] [--host h] [--port n] [--start yes|trigger] [--profile on|off] [--detect on|off]", summary: "The debug pool: a second php-fpm with Xdebug. A request goes to it only with an XDEBUG_SESSION or XDEBUG_TRIGGER cookie or query argument.", example: "corral xdebug on"),

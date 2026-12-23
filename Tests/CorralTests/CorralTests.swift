@@ -1563,7 +1563,7 @@ import Testing
         m.1.matches(of: /"([^"]+)"/).map { String($0.1) }
     })
     let listed = Set(CommandInfo.all.flatMap(\.names))
-    #expect(handled.subtracting(listed) == ["laravel:update"])
+    #expect(handled.subtracting(listed) == ["laravel:update", "node:bin", "node:shims"]) // the last two are for the scripts in bin/
     #expect(listed.subtracting(handled).isEmpty)
 
     // Each example runs in the place of its own row, and the help text has every row.

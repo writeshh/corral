@@ -44,12 +44,13 @@ extension Corral {
         try mkdirs(devDir)
         try mkdirs(logs)
         touchVisits(site.name) // a start counts as a visit, so the idle time starts now
-        // A login shell, so the app gets the PATH of ~/.zprofile (nvm in ~/.zshrc is not read). Corral's bin/ comes first.
+        // A login shell, so the app gets the PATH of ~/.zprofile (nvm in ~/.zshrc is not read). Corral's bin/ comes first,
+        // and its node and npm use the version in the site's .nvmrc.
         // set -m gives the command its own process group: stopDev stops npm and the node processes it starts.
         // The command runs in the background of this sh, which exits at once, so launchd reaps it, not Corral.
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-        try sh("/bin/sh", ["-c", #"set -m; cd "$1" || exit 1; CORRAL_BIN="$5" "$2" -lc 'export PATH="$CORRAL_BIN:$PATH"; '"$3" </dev/null >>"$4" 2>&1 & echo $! >"$6""#,
-                           "sh", site.path, shell, command, devLog(site.name), binDir, devPid(site.name)])
+        try sh("/bin/sh", ["-c", #"set -m; cd "$1" || exit 1; [ -z "$7" ] || echo "$7" >>"$4"; CORRAL_BIN="$5" "$2" -lc 'export PATH="$CORRAL_BIN:$PATH"; '"$3" </dev/null >>"$4" 2>&1 & echo $! >"$6""#,
+                           "sh", site.path, shell, command, devLog(site.name), binDir, devPid(site.name), nodeNote(site.path) ?? ""])
     }
 
     func stopDev(_ name: String) {

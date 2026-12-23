@@ -5,6 +5,7 @@ struct Config: Codable, Equatable {
     var tld = "test"                     // main TLD: URLs and certificate file names use it
     var aliases: [String] = []           // extra TLDs, for example "internal": every site also answers <site>.internal
     var php: String?                     // global PHP version; nil = newest installed
+    var node: String?                    // global Node.js version, for example "24" or "lts/*"; nil = the user's own Node.js. See Node.swift.
     var parked: [String] = []
     var links: [String: String] = [:]    // site name -> directory
     var secured: Set<String> = []
@@ -36,6 +37,7 @@ struct Config: Codable, Equatable {
         aliases = try c.decodeIfPresent([String].self, forKey: .aliases) ?? (tld == Corral.sharedTLD ? [] : [Corral.sharedTLD])
         aliases.removeAll { $0 == tld } // left over when the main TLD changed to an old extra TLD
         php = try c.decodeIfPresent(String.self, forKey: .php)
+        node = try c.decodeIfPresent(String.self, forKey: .node)
         parked = try c.decodeIfPresent([String].self, forKey: .parked) ?? d.parked
         links = try c.decodeIfPresent([String: String].self, forKey: .links) ?? d.links
         secured = try c.decodeIfPresent(Set<String>.self, forKey: .secured) ?? d.secured
@@ -468,6 +470,11 @@ final class Corral: @unchecked Sendable {
     /// CORRAL_PHP_SOURCE points elsewhere, for example a file:// folder with a local build.
     var phpSource = ProcessInfo.processInfo.environment["CORRAL_PHP_SOURCE"]
         ?? "https://github.com/writeshh/corral/releases/download/php-builds"
+
+    /// Official Node.js builds. CORRAL_NODE_SOURCE points to a mirror with the same layout.
+    var nodeSource = ProcessInfo.processInfo.environment["CORRAL_NODE_SOURCE"] ?? "https://nodejs.org/dist"
+    /// Where nvm keeps its versions: its own folder, and the nvm inside Herd. See Node.swift.
+    var nvmDirs = [ProcessInfo.processInfo.environment["NVM_DIR"] ?? NSHomeDirectory() + "/.nvm", Corral.herdHome + "/config/nvm"].map { $0 + "/versions/node" }
 
     /// Downloads the newest build for a minor version, checks its SHA-256 from manifest.json, then installs it.
     /// minor version -> {version, file, sha256} from the build list.
@@ -1093,6 +1100,7 @@ final class Corral: @unchecked Sendable {
                 chmod(path, 0o755)
             }
         }
+        try writeNodeShims()
     }
 
     // MARK: Updates
@@ -1561,7 +1569,7 @@ final class Corral: @unchecked Sendable {
         var proxies: [String: String] = [:]         // site -> upstream URL
         var installs: [String] = []                 // PHP versions to download
         var ini: [String: [String: String]] = [:]   // PHP version -> php.ini values that differ
-        var node: [String] = []                     // sites with .nvmrc. Corral does not manage Node.
+        var node: [String] = []                     // sites with .nvmrc
 
         var summary: [String] {
             func list(_ items: [String]) -> String { items.isEmpty ? "none" : items.joined(separator: ", ") }
@@ -1578,7 +1586,7 @@ final class Corral: @unchecked Sendable {
             }
             if !proxies.isEmpty { out.append("Proxies: \(list(proxies.sorted { $0.key < $1.key }.map { "\($0.key) -> \($0.value)" }))") }
             if !skipped.isEmpty { out.append("Certificates with no site (skipped): \(list(skipped))") }
-            if !node.isEmpty { out.append("Sites with .nvmrc (Corral does not manage Node. Herd's nvm keeps working, and corral uninstall:herd moves it to ~/.nvm): \(list(node))") }
+            if !node.isEmpty { out.append("Sites with .nvmrc (Corral uses the versions in Herd's nvm, and corral uninstall:herd moves them to ~/.nvm): \(list(node))") }
             return out
         }
     }

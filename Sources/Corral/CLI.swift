@@ -4,7 +4,7 @@ import ServiceManagement
 enum CLI {
     static var usage: String { CommandInfo.usage }
 
-    static let jsonCommands: Set<String> = ["status", "start", "restart", "sites", "secured", "php:list", "queries:watch", "queries:analyze"]
+    static let jsonCommands: Set<String> = ["status", "start", "restart", "sites", "secured", "php:list", "node:list", "queries:watch", "queries:analyze"]
 
     /// Sorted keys and no escaped slashes: stable output that diffs well and reads well.
     static func jsonText(_ value: Any) -> String {
@@ -35,6 +35,7 @@ enum CLI {
                 r["path"] = s.path
                 r["docroot"] = s.docroot
                 r["php"] = corral.php(for: s, installed) ?? NSNull()
+                r["node"] = Corral.nvmrc(s.path).flatMap(Corral.nodeSpec) ?? NSNull()
             }
             return r
         } + portless.map { ["name": $0.host, "url": $0.url.absoluteString, "kind": "portless", "port": $0.port] }
@@ -59,7 +60,7 @@ enum CLI {
             return 1
         }
         let corral = Corral()
-        // Corral's php and composer come first for each command that Corral starts, also without a PATH line.
+        // Corral's php, composer, node and npm come first for each command that Corral starts, also without a PATH line.
         let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
         if !path.hasPrefix(corral.binDir + ":") { setenv("PATH", corral.binDir + ":" + path, 1) }
         let cwd = FileManager.default.currentDirectoryPath
@@ -260,6 +261,7 @@ enum CLI {
                 try corral.apply()
             case "run":
                 let (name, port, command) = try runOptions(Array(args.dropFirst()), cwd: cwd)
+                if let note = corral.nodeNote(cwd) { print(note) }
                 return try runDevServer(corral, name: name, port: port, command: command)
             case "check":
                 guard corral.isRunning else { throw CorralError("Corral is not running. Run corral start first.") }
@@ -384,6 +386,50 @@ enum CLI {
             case "php:uninstall":
                 guard let v = arg1 else { throw CorralError("Usage: corral php:uninstall <version>") }
                 try corral.uninstallPHP(v)
+            case "node:list":
+                let installed = corral.nodeVersions()
+                let global = corral.config.node.flatMap { Corral.matchNode($0, installed) }
+                if json {
+                    printJSON(installed.map {
+                        ["version": $0.version, "lts": $0.lts ?? NSNull(), "path": $0.path, "source": $0.own ? "corral" : "nvm", "global": $0 == global] as [String: Any]
+                    })
+                    break
+                }
+                if installed.isEmpty { print("Corral found no Node.js version. Run corral node:install.") }
+                for v in installed { print("\(v == global ? "*" : " ") \(v.version)\t\(v.lts.map { "lts/" + $0.lowercased() } ?? "-")\t\(v.path)") }
+            case "node:install":
+                let have = corral.nodeVersions()
+                let v = try corral.installNode(arg1 ?? Corral.nvmrc(cwd).flatMap(Corral.nodeSpec) ?? "lts/*")
+                print(have.contains { $0.version == v.version } ? "Node.js \(v.version) is installed already: \(v.path)" : "Installed Node.js \(v.version).")
+            case "node:uninstall":
+                guard let v = arg1 else { throw CorralError("Usage: corral node:uninstall <version>") }
+                print("Removed Node.js \(try corral.uninstallNode(v)).")
+            case "node:use":
+                guard let v = arg1 else { throw CorralError("Usage: corral node:use <installed version|system>") }
+                try corral.useNode(v == "system" ? nil : v)
+            case "isolate-node":
+                guard let v = arg1 else { throw CorralError("Usage: corral isolate-node <installed version> [site]") }
+                try corral.isolateNode(siteArgument(corral, arg2, cwd), v)
+            case "unisolate-node":
+                try corral.isolateNode(siteArgument(corral, arg1, cwd), nil)
+            case "isolated-node":
+                let installed = corral.nodeVersions()
+                for s in corral.sites() where s.proxy == nil {
+                    guard let spec = Corral.nvmrc(s.path).flatMap(Corral.nodeSpec) else { continue }
+                    print("\(s.name)\t\(spec)\t\(Corral.matchNode(spec, installed)?.version ?? "not installed")")
+                }
+            case "which-node":
+                // The script in bin/ makes the choice, so ask Node.js itself.
+                let node = corral.binDir + "/node"
+                guard FileManager.default.isExecutableFile(atPath: node) else { throw CorralError("Corral found no Node.js version. Run corral node:install.") }
+                if let arg1 { FileManager.default.changeCurrentDirectoryPath(try corral.site(named: arg1).path) }
+                return try exec([node, "-p", "process.execPath"])
+            // For the scripts in bin/, not for people. See writeNodeShims.
+            case "node:bin":
+                guard let name = arg1, let bin = corral.nodeBin(name, in: cwd) else { return 1 }
+                print(bin)
+            case "node:shims":
+                try corral.writeShims(corral.phpVersions())
             case "xdebug":
                 var x = corral.config.xdebug, rest = Array(args.dropFirst())
                 if let word = rest.first, word == "on" || word == "off" { x.enabled = word == "on"; rest.removeFirst() }
