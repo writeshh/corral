@@ -1055,7 +1055,7 @@ final class Corral: @unchecked Sendable {
     }
 
     /// bin/corral, bin/php (global version) and bin/php84 etc. Add bin/ to PATH to use them.
-    /// With a global PHP it also writes bin/composer, bin/wp, and bin/laravel. They run on that PHP.
+    /// With a global PHP it also writes bin/composer, bin/wp, bin/laravel, and bin/cpx. They run on that PHP.
     func writeShims(_ installed: [String: String], pharDir: String? = Corral.pharDir) throws {
         let exe = Self.executable // resolve before removing bin/, it holds the symlink we may run through
         try? FileManager.default.removeItem(atPath: binDir)

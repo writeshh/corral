@@ -138,8 +138,8 @@ Each subfolder of `~/Corral` becomes a site.
 | `corral db:create [name]` | Create a database. Without a name, Corral uses the database of the site in the current folder. |
 | `corral db:drop [name] [--yes]` | Drop a database. Corral asks first, unless you add `--yes`. |
 | `corral mcp` | Run an MCP server for coding agents. See [MCP server](#mcp-server). |
-| `corral tools` | Show the versions of `composer`, `wp`, and `laravel`. See [Bundled tools](#bundled-tools). |
-| `corral tools:update [name]` | Update `composer`, `wp`, or `laravel` (all by default). |
+| `corral tools` | Show the versions of `composer`, `wp`, `laravel`, and `cpx`. See [Bundled tools](#bundled-tools). |
+| `corral tools:update [name]` | Update `composer`, `wp`, `laravel`, or `cpx` (all by default). |
 | `corral open [site]` | Open a site in the browser. |
 | `corral start` | Start nginx, dnsmasq, and PHP-FPM. |
 | `corral stop` | Stop all services. |
@@ -330,12 +330,12 @@ Corral finds WordPress when the document root contains `wp-load.php` or `wp-conf
 
 ### Bundled tools
 
-`Corral.app` includes Composer, WP-CLI, and the Laravel installer as PHP archives (phars). Corral writes the commands `composer`, `wp`, and `laravel` to its `bin` folder. They run on the global PHP version, so they need at least one installed PHP. Run `corral tools` to see their versions.
+`Corral.app` includes Composer, WP-CLI, the Laravel installer, and [CPX](https://cpx.dev) as PHP archives (phars). CPX runs a command of a Composer package without an install, for example `cpx laravel/pint`. Corral writes the commands `composer`, `wp`, `laravel`, and `cpx` to its `bin` folder. They run on the global PHP version, so they need at least one installed PHP. `cpx` needs PHP 8.3 or newer. Run `corral tools` to see their versions.
 
-- **Composer and WP-CLI:** the build downloads a pinned version of each and checks its SHA-256.
+- **Composer, WP-CLI, and CPX:** the build downloads a pinned version of each and checks its SHA-256.
 - **Laravel installer:** a GitHub workflow (`.github/workflows/tools.yml`) builds it into one phar with Box, as Herd does. It publishes the phar to the `tools` release with its SHA-256. The app build bundles the newest one. If the release does not exist yet, the app builds without it.
 
-Settings > Tools and `corral tools:update [composer|wp|laravel]` fetch a newer version. The app checks the SHA-256 from the publisher before it installs the file. Composer and WP-CLI come from their own sites. The Laravel installer comes from the `tools` release. The new copy goes to Corral's `tools` folder. The commands use it in place of the copy inside the app. `corral laravel:update` is the same as `corral tools:update laravel`.
+Settings > Tools and `corral tools:update [composer|wp|laravel|cpx]` fetch a newer version. The app checks the SHA-256 from the publisher before it installs the file. Composer, WP-CLI, and CPX come from their own sites. The Laravel installer comes from the `tools` release. The new copy goes to Corral's `tools` folder. The commands use it in place of the copy inside the app. `corral laravel:update` is the same as `corral tools:update laravel`. Do not use `cpx self-update` or `composer self-update`: they change the copy inside the app.
 
 The `wp` command hides PHP deprecation notices, because WP-CLI 2.12 prints some of its own on PHP 8.5.
 
@@ -679,7 +679,7 @@ Corral keeps its state in `~/Library/Application Support/Corral`:
 | `logs/` | nginx and PHP-FPM logs |
 | `certs/` | Local CA and site certificates |
 | `php/` | PHP versions that Corral installed |
-| `bin/` | `php` (global version), `php84`-style commands for each version, `composer`, `wp`, and `laravel` |
+| `bin/` | `php` (global version), `php84`-style commands for each version, `composer`, `wp`, `laravel`, and `cpx` |
 | `mail/` | Mail that Corral caught, as `.eml` files |
 
 To change the TLD, use Settings > General. The main TLD is in the URLs.
@@ -728,6 +728,6 @@ These environment variables change the defaults:
 
 Corral is available under the [MIT License](LICENSE).
 
-`Corral.app` includes nginx, OpenSSL, PCRE2, zlib, dnsmasq, Composer, WP-CLI, and the Laravel installer.
+`Corral.app` includes nginx, OpenSSL, PCRE2, zlib, dnsmasq, Composer, WP-CLI, CPX, and the Laravel installer.
 Their licenses are in `Corral.app/Contents/Resources/licenses/`.
 dnsmasq is GPL software. Its source code is in the same folder.

@@ -6,6 +6,10 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `cpx` runs a command of a Composer package without an install, for example `cpx laravel/pint`. Corral includes CPX, and Settings > Tools and `corral tools:update cpx` update it. It needs PHP 8.3 or newer.
+
 ## [0.14.0] - 2026-12-22
 
 ### Added

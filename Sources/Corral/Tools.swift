@@ -14,6 +14,7 @@ extension Corral {
         Tool(name: "composer", file: "composer.phar", title: "Composer"),
         Tool(name: "wp", file: "wp-cli.phar", title: "WP-CLI"),
         Tool(name: "laravel", file: "laravel.phar", title: "Laravel Installer"),
+        Tool(name: "cpx", file: "cpx.phar", title: "CPX"),
     ]
 
     struct ToolRelease: Equatable, Sendable { let version: String, url: String, sha256: String }
@@ -57,6 +58,17 @@ extension Corral {
         return ToolRelease(version: version, url: url, sha256: try sha256sum(url + ".sha256"))
     }
 
+    /// The GitHub API answer for laravel/cpx releases, newest first. Some releases have no phar (2.2.0), so the newest one with a phar counts.
+    static func cpxRelease(_ json: String) throws -> ToolRelease {
+        for r in (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [[String: Any]] ?? [] where r["draft"] as? Bool != true && r["prerelease"] as? Bool != true {
+            guard let tag = r["tag_name"] as? String, tag.range(of: #"^v\d+\.\d+\.\d+$"#, options: .regularExpression) != nil,
+                  let digest = (r["assets"] as? [[String: Any]])?.first(where: { $0["name"] as? String == "cpx" })?["digest"] as? String,
+                  digest.hasPrefix("sha256:") else { continue }
+            return ToolRelease(version: String(tag.dropFirst()), url: "https://github.com/laravel/cpx/releases/download/\(tag)/cpx", sha256: String(digest.dropFirst(7)))
+        }
+        throw CorralError("Could not read the CPX release.")
+    }
+
     /// manifest.json of the "tools" release: {"laravel": {"version", "file", "sha256"}}.
     static func laravelRelease(_ json: String, base: String) throws -> ToolRelease {
         guard let data = json.data(using: .utf8), let top = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -77,6 +89,7 @@ extension Corral {
         switch tool.name {
         case "composer": return try Self.composerRelease(try get("https://getcomposer.org/versions"), sha256sum: Self.checksum)
         case "wp": return try Self.wpRelease(try get("https://api.github.com/repos/wp-cli/wp-cli/releases/latest"), sha256sum: Self.checksum)
+        case "cpx": return try Self.cpxRelease(try get("https://api.github.com/repos/laravel/cpx/releases?per_page=20"))
         default:
             let base = ProcessInfo.processInfo.environment["CORRAL_TOOLS_URL"] ?? "https://github.com/writeshh/corral/releases/download/tools"
             guard let json = try? get(base + "/manifest.json") else {
